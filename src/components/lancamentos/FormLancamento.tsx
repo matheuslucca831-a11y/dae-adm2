@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { deslocarCompetencia, fimDoMes, hojeISO, mensagemErro, normalizar, somarDias } from '@/lib/formato';
 import {
-  CAMPOS_LANCAMENTO, CATEGORIAS, MOTIVOS_OCORRENCIA, TIPO_CARTAO, TIPO_OCORRENCIA, VINCULO_EXIGIDO, modoPonto,
+  CAMPOS_LANCAMENTO, CATEGORIAS, MOTIVOS_OCORRENCIA, TIPO_CARTAO, TIPO_OCORRENCIA, VINCULO_EXIGIDO, modoPonto, tiposDe, tituloDe,
   type Categoria, type Lancamento,
 } from '@/lib/lancamentos';
 import type { Perfil } from '@/lib/types';
@@ -20,9 +20,11 @@ type Opcao = {
 type Unidade = { id: string; nome: string };
 
 export default function FormLancamento({
-  categoria, opcoesCategoria = [], perfil, lancamento, onFechar, onSalvo,
+  categoria, opcoesCategoria = [], soCartao = false, perfil, lancamento, onFechar, onSalvo,
 }: {
   categoria: Categoria; opcoesCategoria?: Categoria[]; perfil: Perfil; lancamento: Lancamento | null;
+  /** Nos Pedidos: "Ponto / Ausências" aparece só como "Cartão de ponto" */
+  soCartao?: boolean;
   onFechar: () => void; onSalvo: (l: Lancamento) => void;
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -46,7 +48,7 @@ export default function FormLancamento({
   const [f, setF] = useState({
     funcionario_id: l?.funcionario_id ?? '',
     unidade_id: l?.unidade_id ?? '',
-    tipo: l?.tipo ?? cfg.tipos[0],
+    tipo: l?.tipo ?? tiposDe(cat, soCartao)[0],
     data_recebimento: l?.data_recebimento ?? hojeISO(),
     data_inicio: l?.data_inicio ?? '',
     qtd_dias: l?.qtd_dias ? String(l.qtd_dias) : '',
@@ -243,7 +245,7 @@ export default function FormLancamento({
         className="w-full max-w-xl rounded-lg bg-white shadow-xl">
         <header className="flex items-center justify-between border-b border-linha px-5 py-4">
           <div>
-            <h2 id="titulo-lanc" className="text-lg font-bold">{l ? `Lançamento ${l.protocolo_dae}` : `Novo lançamento: ${cfg.titulo}`}</h2>
+            <h2 id="titulo-lanc" className="text-lg font-bold">{l ? `Lançamento ${l.protocolo_dae}` : `Novo lançamento: ${tituloDe(cat, soCartao)}`}</h2>
             {l?.diretora === 'Devolvido' && <p className="text-sm text-erro">Devolvido: {l.diretora_obs}. Ao salvar, volta para a assinatura da Diretoria.</p>}
             {correcao && (
               <p className="mt-1 text-sm text-tinta-suave">
@@ -261,12 +263,12 @@ export default function FormLancamento({
           {!l && opcoesCategoria.length > 1 && (
             <Campo rotulo="Pedido de *" className="sm:col-span-2">
               <div role="radiogroup"
-                className={`grid gap-1 rounded-md border border-linha bg-papel p-1 ${opcoesCategoria.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : opcoesCategoria.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                {opcoesCategoria.map((c) => (
+                className={`grid gap-1 rounded-md border border-linha bg-papel p-1 ${opcoesCategoria.length === 5 ? 'grid-cols-2 sm:grid-cols-5' : opcoesCategoria.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : opcoesCategoria.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                {opcoesCategoria.map((c, i) => (
                   <button key={c} type="button" role="radio" aria-checked={cat === c}
-                    onClick={() => { setCat(c); setF((x) => ({ ...x, tipo: CATEGORIAS[c].tipos[0] })); }}
-                    className={`flex items-center justify-center rounded px-2 py-1.5 text-center text-sm font-semibold leading-tight ${cat === c ? 'bg-acento text-white' : 'text-tinta-suave hover:text-tinta'}`}>
-                    {CATEGORIAS[c].titulo}
+                    onClick={() => { setCat(c); setF((x) => ({ ...x, tipo: tiposDe(c, soCartao)[0] })); }}
+                    className={`flex items-center justify-center rounded px-2 py-1.5 text-center text-sm font-semibold leading-tight ${opcoesCategoria.length === 5 && i === 4 ? 'col-span-2 sm:col-span-1' : ''} ${cat === c ? 'bg-acento text-white' : 'text-tinta-suave hover:text-tinta'}`}>
+                    {tituloDe(c, soCartao)}
                   </button>
                 ))}
               </div>
@@ -309,7 +311,7 @@ export default function FormLancamento({
             {vinculoExigido && (
               <p className={`mt-1 text-xs ${vinculoErrado ? 'font-semibold text-erro' : 'text-tinta-suave'}`}>
                 {vinculoErrado ? `${doisVinculos ? 'O vínculo escolhido é' : `${escolhido?.nome} é`} ${vinculoDoPedido ?? 'sem vínculo'}. ` : ''}
-                {f.tipo === TIPO_CARTAO ? 'Cartão de ponto mensal: só Estatutários.' : 'Ocorrência de ponto: só funcionários FSPSS.'}
+                Ocorrência de ponto: só funcionários FSPSS.
               </p>
             )}
           </div>
@@ -341,11 +343,14 @@ export default function FormLancamento({
             </Campo>
           )}
 
-          <Campo rotulo="Tipo *">
-            <Selecao value={f.tipo} onChange={(e) => set('tipo', e.target.value)} className={inputCls}>
-              {cfg.tipos.map((t) => <option key={t}>{t}</option>)}
-            </Selecao>
-          </Campo>
+          {/* um tipo só (cartão de ponto nos Pedidos): não precisa escolher */}
+          {tiposDe(cat, soCartao).length > 1 && (
+            <Campo rotulo="Tipo *">
+              <Selecao value={f.tipo} onChange={(e) => set('tipo', e.target.value)} className={inputCls}>
+                {tiposDe(cat, soCartao).map((t) => <option key={t}>{t}</option>)}
+              </Selecao>
+            </Campo>
+          )}
           <Campo rotulo="Recebido em">
             <input type="date" value={f.data_recebimento} onChange={(e) => set('data_recebimento', e.target.value)} className={inputCls} />
           </Campo>
@@ -411,7 +416,7 @@ export default function FormLancamento({
           )}
 
           {modo === 'cartao' && (
-            <Campo rotulo="Mês de referência *" dica="Justificativa do mês inteiro (Estatutário).">
+            <Campo rotulo="Mês de referência *" dica="Cartão/espelho do mês inteiro, com as justificativas.">
               <input type="month" value={f.mes_ref} max={deslocarCompetencia(hojeISO().slice(0, 8) + '01', 1).slice(0, 7)}
                 onChange={(e) => set('mes_ref', e.target.value)} className={inputCls} />
             </Campo>

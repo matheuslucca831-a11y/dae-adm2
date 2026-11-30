@@ -173,7 +173,12 @@ export const TIPO_OCORRENCIA = 'Ocorrência de ponto';
 export const TIPO_CARTAO = 'Cartão/Espelho de Ponto + Justificativa';
 
 /** Quem pode usar cada formulário de ponto */
-export const VINCULO_EXIGIDO: Record<string, string> = { [TIPO_OCORRENCIA]: 'FSPSS', [TIPO_CARTAO]: 'Estatutário' };
+// o cartão/espelho de ponto vale para qualquer vínculo (médicos FSPSS e PJ também mandam)
+export const VINCULO_EXIGIDO: Record<string, string> = { [TIPO_OCORRENCIA]: 'FSPSS' };
+
+/** Nos Pedidos, "Ponto / Ausências" entra só como "Cartão de ponto" */
+export const tiposDe = (c: Categoria, soCartao = false) => (soCartao && c === 'ponto_ausencias' ? [TIPO_CARTAO] : CATEGORIAS[c].tipos);
+export const tituloDe = (c: Categoria, soCartao = false) => (soCartao && c === 'ponto_ausencias' ? 'Cartão de ponto' : CATEGORIAS[c].titulo);
 
 /** Justificativas do Formulário de Ocorrência de Ponto (FSPSS) */
 export const MOTIVOS_OCORRENCIA = [

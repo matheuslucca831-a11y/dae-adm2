@@ -9,7 +9,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { competenciaAtual, dataBR, fimDoMes, hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import {
-  CAMPOS_TABELA, CATEGORIAS, DESTINOS_RH, SITUACOES_ANDAMENTO, TIPO_PROMOCAO, detalhe, podeEditar, primeiro, resumoHorarios, textoDecisao, textoEnvio1Doc, textoRodada,
+  CAMPOS_TABELA, CATEGORIAS, DESTINOS_RH, SITUACOES_ANDAMENTO, TIPO_CARTAO, TIPO_PROMOCAO, detalhe, tiposDe, tituloDe, podeEditar, primeiro, resumoHorarios, textoDecisao, textoEnvio1Doc, textoRodada,
   type Categoria, type Decisao, type Lancamento,
 } from '@/lib/lancamentos';
 import type { Perfil } from '@/lib/types';
@@ -64,8 +64,10 @@ type Painel =
 const comAnotacao = (patch: Record<string, unknown>, anotacao?: string) =>
   anotacao?.trim() ? { ...patch, movimento_obs: anotacao.trim() } : patch;
 
-export default function TelaLancamentos({ categorias, inicial, titulo, descricao, perfil }: {
+export default function TelaLancamentos({ categorias, inicial, titulo, descricao, perfil, soCartao = false }: {
   categorias: Categoria[]; inicial?: FiltroCategoria; titulo: string; descricao: string; perfil: Perfil;
+  /** Pedidos: de "Ponto / Ausências" entra só o cartão de ponto */
+  soCartao?: boolean;
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [cat, setCat] = useState<FiltroCategoria>(inicial ?? (categorias.length === 1 ? categorias[0] : 'todas'));
@@ -76,7 +78,9 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
   const podeLancar = central || cats.some((c) => CATEGORIAS[c].unidadeLanca);
   const tem = (c: string) => !!unica && unica.campos.includes(c as never);
   const dataPadrao = unica?.dataPrincipal ?? 'data_recebimento';
-  const tipos = [...new Set(cats.flatMap((c) => CATEGORIAS[c].tipos))];
+  const tipos = [...new Set(cats.flatMap((c) => tiposDe(c, soCartao)))];
+  // só o cartão, quando o ponto entra nos Pedidos
+  const filtroCartao = soCartao && cats.includes('ponto_ausencias') ? `categoria.neq.ponto_ausencias,tipo.eq."${TIPO_CARTAO}"` : null;
   const soAvaliacoes = categorias.length === 1 && categorias[0] === 'avaliacoes';
   const modos = central
     ? (soAvaliacoes ? MODOS_AVALIACOES : categorias.some((c) => CATEGORIAS[c].temUmDoc) ? MODOS_PEDIDOS_1DOC : MODOS_PEDIDOS)
@@ -121,7 +125,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
   useEffect(() => {
     let vivo = true;
     // memória da tela: mostra na hora o que já tinha desta fila e atualiza por trás
-    const chaveCache = `lanc:${chaveCats}:${central}:${modo}:${periodo.campo}:${periodo.de}:${periodo.ate}`;
+    const chaveCache = `lanc:${chaveCats}${filtroCartao ? ':cartao' : ''}:${central}:${modo}:${periodo.campo}:${periodo.de}:${periodo.ate}`;
     const guardado = lerCache<{ lista: Lancamento[]; contagem: Partial<Record<Modo, number>> }>(chaveCache);
     if (guardado) {
       setLista(guardado.lista);
@@ -134,6 +138,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
         // fila do 1Doc: só os pedidos com comunicação pendente (junção obrigatória)
         const campos = modo === 'umdoc' ? CAMPOS_TABELA.replace('comunicados_1doc(', 'comunicados_1doc!inner(') : CAMPOS_TABELA;
         let q = supabase.from('lancamentos').select(campos).in('categoria', listaCats);
+        if (filtroCartao) q = q.or(filtroCartao);
         const f = filtrosDaFila(modo, soAvaliacoes);
         if (f.length) f.forEach(([col, val]) => { q = Array.isArray(val) ? q.in(col, val) : q.eq(col, val); });
         else if (modo === 'andamento') q = q.in('situacao_rh', [...SITUACOES_ANDAMENTO, 'Devolvido']);
@@ -147,6 +152,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
       const contar = (m: Modo) => {
         let c = supabase.from('lancamentos').select(m === 'umdoc' ? 'id, comunicados_1doc!inner(situacao)' : 'id', { count: 'exact', head: true })
           .in('categoria', listaCats);
+        if (filtroCartao) c = c.or(filtroCartao);
         filtrosDaFila(m, soAvaliacoes).forEach(([col, val]) => { c = Array.isArray(val) ? c.in(col, val) : c.eq(col, val); });
         return c;
       };
@@ -164,7 +170,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
     return () => {
       vivo = false;
     };
-  }, [supabase, chaveCats, central, modo, periodo, versao, soAvaliacoes, modos]);
+  }, [supabase, chaveCats, central, modo, periodo, versao, soAvaliacoes, modos, filtroCartao]);
 
   // ---------- Filtros e ordenação (na tela) ----------
   const opcoesUnidade = useMemo(() => [...new Set(lista.map((l) => l.unidade_nome).filter(Boolean))].sort() as string[], [lista]);
@@ -558,7 +564,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
             <button key={c} role="tab" type="button" aria-selected={cat === c} onClick={() => trocarCategoria(c)}
               className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition-colors ${
                 cat === c ? 'border-acento text-acento-escuro' : 'border-transparent text-tinta-suave hover:text-tinta'}`}>
-              {c === 'todas' ? 'Todos' : CATEGORIAS[c].titulo}
+              {c === 'todas' ? 'Todos' : tituloDe(c, soCartao)}
             </button>
           ))}
         </div>
@@ -771,7 +777,7 @@ export default function TelaLancamentos({ categorias, inicial, titulo, descricao
 
       {form.aberto && (
         <FormLancamento categoria={form.item?.categoria ?? (unica ? (cat as Categoria) : cats[0])}
-          opcoesCategoria={unica ? [] : cats.filter((c) => central || CATEGORIAS[c].unidadeLanca)}
+          opcoesCategoria={unica ? [] : cats.filter((c) => central || CATEGORIAS[c].unidadeLanca)} soCartao={soCartao}
           perfil={perfil} lancamento={form.item}
           onFechar={() => setForm({ aberto: false, item: null })}
           onSalvo={() => { setForm({ aberto: false, item: null }); concluir(); }} />

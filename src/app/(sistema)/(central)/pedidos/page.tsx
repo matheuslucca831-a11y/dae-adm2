@@ -5,7 +5,8 @@ import { usePerfil } from '@/lib/contextoPerfil';
 import TelaLancamentos from '@/components/lancamentos/TelaLancamentos';
 import type { Categoria } from '@/lib/lancamentos';
 
-const CATEGORIAS_PEDIDOS: Categoria[] = ['ferias_lp', 'folgas_abonos', 'he_bh', 'requisicoes'];
+// folga primeiro (é o pedido mais comum); o cartão de ponto entra pelo "Ponto / Ausências", só com esse tipo
+const CATEGORIAS_PEDIDOS: Categoria[] = ['folgas_abonos', 'ferias_lp', 'he_bh', 'requisicoes', 'ponto_ausencias'];
 
 export default function PedidosPage() {
   const { perfil } = usePerfil();
@@ -19,8 +20,9 @@ export default function PedidosPage() {
       categorias={CATEGORIAS_PEDIDOS}
       inicial={inicial}
       titulo="Pedidos"
-      descricao="Férias / LP, Folgas / Abonos, HE / BH e Requisições gerais: registro, assinatura da Diretoria, envio ao RH e arquivamento."
+      descricao="Folgas / Abonos, Férias / LP, HE / BH, Requisições gerais e Cartão de ponto: registro, assinatura da Diretoria, envio ao RH e arquivamento."
       perfil={perfil}
+      soCartao
     />
   );
 }
