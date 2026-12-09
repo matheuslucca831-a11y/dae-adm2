@@ -58,6 +58,7 @@ export default function FormProdutividade({
   const [confirmarRepetida, setConfirmarRepetida] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [excluir, setExcluir] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   useEffect(() => {
@@ -327,6 +328,17 @@ export default function FormProdutividade({
               {item ? 'Salvar alterações' : linhas.length > 1 ? `Registrar ${linhas.length} produtividades` : 'Registrar'}
             </Botao>
             <Botao variante="discreto" onClick={onFechar}>Cancelar</Botao>
+            {item && (excluir ? (
+              <Botao variante="perigo" className="ml-auto mr-16 sm:mr-24" carregando={salvando} onClick={async () => {
+                setSalvando(true);
+                const { error } = await supabase.from('produtividades').delete().eq('id', item.id);
+                setSalvando(false);
+                if (error) return setErro(mensagemErro(error));
+                onSalvo();
+              }}>Confirmar exclusão</Botao>
+            ) : (
+              <Botao variante="discreto" className="ml-auto mr-16 sm:mr-24" onClick={() => setExcluir(true)}>Excluir esta entrada</Botao>
+            ))}
           </div>
         </footer>
       </form>

@@ -10,6 +10,7 @@ import { Paginacao, foraDaPagina, usePaginacao } from '@/components/Paginacao';
 import { Aviso, Botao, SeletorMes, TabelaWrap, campoCls, tdCls, thCls } from '@/components/ui';
 import FormProdutividade, { type OpcaoProfissional } from './FormProdutividade';
 import QuemFalta from './QuemFalta';
+import MatrizAnual from './MatrizAnual';
 
 export default function TelaProdutividade() {
   const supabase = useMemo(() => createClient(), []);
@@ -18,7 +19,7 @@ export default function TelaProdutividade() {
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const [form, setForm] = useState<{ aberto: boolean; item: Produtividade | null; pre?: OpcaoProfissional; unidades?: string[] }>({ aberto: false, item: null });
-  const [aba, setAba] = useState<'entradas' | 'faltam'>('entradas');
+  const [aba, setAba] = useState<'matriz' | 'entradas' | 'faltam'>('matriz');
   const [salvandoAt, setSalvandoAt] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -87,17 +88,17 @@ export default function TelaProdutividade() {
         Primeiro registre a entrada (a produtividade chegou), depois os atendimentos. Quem atende em mais de uma unidade tem uma entrada para cada unidade.
       </p>
       <div role="tablist" aria-label="Produtividade" className="mt-4 inline-flex rounded-md border border-linha bg-white p-1 print:hidden">
-        {([['entradas', 'Entradas do mês'], ['faltam', 'Quem falta']] as const).map(([v, r]) => (
+        {([['matriz', 'Matriz do ano'], ['entradas', 'Entradas do mês'], ['faltam', 'Quem falta']] as const).map(([v, r]) => (
           <button key={v} role="tab" type="button" aria-selected={aba === v} onClick={() => setAba(v)}
             className={`rounded px-3 py-1.5 text-sm font-semibold ${aba === v ? 'bg-acento text-white' : 'text-tinta-suave hover:text-tinta'}`}>
             {r}
           </button>
         ))}
       </div>
-      <p className="mt-1 hidden text-sm print:block">Competência: {nomeCompetencia(competencia)}</p>
+      {aba !== 'matriz' && <p className="mt-1 hidden text-sm print:block">Competência: {nomeCompetencia(competencia)}</p>}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 print:hidden">
-        <SeletorMes valor={competencia} onChange={setCompetencia} />
+        {aba !== 'matriz' && <SeletorMes valor={competencia} onChange={setCompetencia} />}
         {aba === 'entradas' && <>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar profissional ou cargo"
           aria-label="Buscar profissional" className={`${campoCls} min-w-44 flex-1`} />
@@ -118,6 +119,7 @@ export default function TelaProdutividade() {
         </Botao>
       </div>
 
+      {aba === 'matriz' && <MatrizAnual versao={versao} onAbrir={(p) => setForm({ aberto: true, item: p })} />}
       {aba === 'faltam' && lista && (
         <QuemFalta competencia={competencia} entradas={lista}
           onRegistrar={(f, unidades) => setForm({ aberto: true, item: null, pre: f, unidades })} />
