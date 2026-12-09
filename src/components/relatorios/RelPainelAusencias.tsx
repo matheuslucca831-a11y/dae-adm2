@@ -42,6 +42,7 @@ function ultimoDia(l: Linha) {
 }
 
 type Pessoa = { chave: string; nome: string; cargo: string; unidade: string; dias: Map<number, Codigo> };
+type Func = { id: string; nome: string; cargo: string | null; lotacoes: { situacao: string; unidade_id: string; unidade: { nome: string } | null }[] };
 
 /**
  * Painel mensal de férias e folgas: uma linha por profissional, um quadradinho por dia.
@@ -54,6 +55,9 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
   const [cargos, setCargos] = useState<string[]>([]);
   const [fUnidade, setFUnidade] = useState('');
   const [soAssinados, setSoAssinados] = useState(false);
+  // para remanejamento: mostra também quem do cargo não tem nenhuma ausência no mês
+  const [comTodos, setComTodos] = useState(false);
+  const [funcs, setFuncs] = useState<Func[] | null>(null);
   const [lista, setLista] = useState<Linha[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -89,12 +93,29 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
     };
   }, [supabase, inicio, fim, fUnidade, soAssinados]);
 
+  useEffect(() => {
+    if (!comTodos) return;
+    let vivo = true;
+    buscarTudo((de, ate) => {
+      // todos os ativos (o filtro de cargo é feito na tela, sem diferença de acento/maiúscula)
+      return supabase.from('funcionarios').select('id, nome, cargo, lotacoes(situacao, unidade_id, unidade:unidades(nome))')
+        .eq('situacao', 'Ativo').order('nome').order('id').range(de, ate);
+    }).then(({ data, error }) => {
+      if (!vivo) return;
+      setFuncs((data as unknown as Func[]) ?? []);
+      if (error) setErro(mensagemErro(error));
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [supabase, comTodos]);
+
   const painel = useMemo(() => {
     const escolhidos = new Set(cargos.map((c) => normalizar(c)));
     const pessoas = new Map<string, Pessoa>();
     const pedidos = { FO: new Set<string>(), 'FÉR': new Set<string>(), LIC: new Set<string>(), AFA: new Set<string>() };
     for (const l of lista ?? []) {
-      const cargo = l.funcionario?.cargo?.trim() || 'Sem cargo';
+      const cargo = l.funcionario?.cargo?.trim().toUpperCase() || 'SEM CARGO';
       if (escolhidos.size && !escolhidos.has(normalizar(cargo))) continue;
       const ult = ultimoDia(l);
       if (ult < inicio || l.data_inicio > fim) continue;
@@ -109,6 +130,22 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
       for (let d = d1; d <= d2; d++) {
         const ja = p.dias.get(d);
         if (!ja || PESO[cod] > PESO[ja]) p.dias.set(d, cod);
+      }
+    }
+    // quem não tem ausência no mês entra com a linha vazia, uma por unidade onde está lotado
+    if (comTodos) {
+      const comAusencia = new Set([...pessoas.values()].map((p) => p.chave.split('|')[0]));
+      for (const f of funcs ?? []) {
+        if (comAusencia.has(f.id)) continue;
+        const cargo = f.cargo?.trim().toUpperCase() || 'SEM CARGO';
+        if (escolhidos.size && !escolhidos.has(normalizar(cargo))) continue;
+        const lot = f.lotacoes.filter((x) => x.situacao === 'Ativa' && (!fUnidade || x.unidade_id === fUnidade));
+        if (fUnidade && lot.length === 0) continue;
+        const nomes = lot.length ? lot.map((x) => x.unidade?.nome ?? 'Sem unidade') : ['Sem lotação'];
+        for (const unidade of new Set(nomes)) {
+          const chave = `${f.id}|${unidade}`;
+          pessoas.set(chave, { chave, nome: f.nome, cargo, unidade, dias: new Map() });
+        }
       }
     }
     const linhas = [...pessoas.values()].sort((a, b) =>
@@ -129,8 +166,9 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
     const conflito = (unidade: string, d: number) => (porUnidadeDia.get(`${unidade}|${d}`) ?? 0) > 1;
     const conflitos = [...porUnidadeDia.values()].filter((n) => n > 1).length;
     const diasDuasFolgas = folgasDia.filter((n) => n >= 2).length;
-    return { linhas, folgasDia, totalDia, conflito, conflitos, diasDuasFolgas, pedidos };
-  }, [lista, cargos, inicio, fim, nDias]);
+    const semAusencia = linhas.filter((p) => p.dias.size === 0).length;
+    return { linhas, folgasDia, totalDia, conflito, conflitos, diasDuasFolgas, pedidos, semAusencia };
+  }, [lista, cargos, inicio, fim, nDias, comTodos, funcs, fUnidade]);
 
   const filtros = [
     nomeCompetencia(competencia),
@@ -161,6 +199,10 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
           <input type="checkbox" checked={soAssinados} onChange={(e) => setSoAssinados(e.target.checked)} className="size-4 accent-[var(--acento)]" />
           Só assinados
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={comTodos} onChange={(e) => { setFuncs(null); setComTodos(e.target.checked); }} className="size-4 accent-[var(--acento)]" />
+          Mostrar também quem não tem ausência (para remanejamento)
+        </label>
       </div>
 
       <div className="mt-3 rounded-lg border border-linha bg-white p-3 print:hidden">
@@ -187,12 +229,13 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
       </div>
       {erro && <div className="mt-3"><Aviso>{erro}</Aviso></div>}
 
-      <FolhaRelatorio titulo={`Painel mensal de férias e folgas – ${nomeCompetencia(competencia)}`} filtros={`${filtros}. Mostra só quem tem ausência no mês.`} carregando={!lista}>
+      <FolhaRelatorio titulo={`Painel mensal de férias e folgas – ${nomeCompetencia(competencia)}`} filtros={`${filtros}. ${comTodos ? 'Mostra todos os ativos dos cargos escolhidos, com e sem ausência.' : 'Mostra só quem tem ausência no mês.'}`} carregando={!lista || (comTodos && !funcs)}>
         <div className="painel-cores flex flex-wrap items-stretch gap-3">
           {cartao('Folgas no mês', painel.pedidos.FO.size, 'bg-[#e07b24]')}
           {cartao('Férias no mês', painel.pedidos['FÉR'].size, 'bg-[#3d6fb6]')}
           {cartao('Dias com 2+ folgas', painel.diasDuasFolgas, 'bg-[#b42318]')}
           {cartao('Conflitos na unidade', painel.conflitos, 'bg-[#7a5ba6]')}
+          {comTodos && cartao('Sem ausência no mês', painel.semAusencia, 'bg-[#2f7d4f]')}
           <div className="flex-1 rounded-md border border-black/20 px-3 py-1.5 text-[11px] leading-snug">
             <span className="font-semibold">Legenda: </span>
             {LEGENDA.map(([c, t]) => <span key={c} className="mr-3 whitespace-nowrap"><b>{c}</b> = {t}</span>)}
@@ -253,6 +296,14 @@ export default function RelPainelAusencias({ unidades }: { unidades: { id: strin
                     <td key={d} className={`border border-black/20 text-center ${painel.folgasDia[d] >= 2 ? 'bg-[#fde9d9] text-[#b45309]' : ''}`}>{painel.folgasDia[d]}</td>
                   ))}
                 </tr>
+                {comTodos && (
+                  <tr className="font-bold">
+                    <td colSpan={2} className="border border-black/20 bg-[#2f7d4f] px-2 py-1 text-white">Disponíveis no dia</td>
+                    {dias.map((d) => (
+                      <td key={d} className="border border-black/20 bg-[#e6f4ea] text-center text-[#046645]">{painel.linhas.length - painel.totalDia[d]}</td>
+                    ))}
+                  </tr>
+                )}
                 <tr className="font-bold">
                   <td colSpan={2} className="border border-black/20 bg-[#1e3a5f] px-2 py-1 text-white">Total de ausências</td>
                   {dias.map((d) => (
