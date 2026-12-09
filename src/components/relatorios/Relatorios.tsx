@@ -1,15 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { BarChart3, CalendarX, Inbox, Users } from 'lucide-react';
+import { BarChart3, CalendarDays, CalendarX, Inbox, Users } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import RelFuncionarios from './RelFuncionarios';
 import RelAusencias from './RelAusencias';
+import RelPainelAusencias from './RelPainelAusencias';
 import RelPedidos from './RelPedidos';
 import RelResumo from './RelResumo';
 
 const RELATORIOS = [
   { id: 'resumo', titulo: 'Resumo administrativo', descricao: 'Números do período por categoria, etapa e unidade', icone: BarChart3 },
+  { id: 'painel', titulo: 'Painel de férias e folgas', descricao: 'Mês em quadradinhos, por cargo: quem está fora em cada dia', icone: CalendarDays },
   { id: 'ausencias', titulo: 'Ausências no período', descricao: 'Quem está de férias, folga, abono ou atestado', icone: CalendarX },
   { id: 'pedidos', titulo: 'Pedidos por período', descricao: 'Lista completa com assinatura e andamento', icone: Inbox },
   { id: 'funcionarios', titulo: 'Funcionários por unidade', descricao: 'Lotações, carga horária e escalas', icone: Users },
@@ -32,7 +34,7 @@ export default function Relatorios() {
         <h1 className="text-2xl font-bold">Relatórios</h1>
         <p className="mt-1 text-tinta-suave">Escolha o relatório, ajuste os filtros e imprima ou salve em PDF.</p>
 
-        <div role="tablist" aria-label="Relatórios" className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <div role="tablist" aria-label="Relatórios" className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
           {RELATORIOS.map(({ id, titulo, descricao, icone: Icone }) => (
             <button key={id} role="tab" type="button" aria-selected={rel === id} onClick={() => setRel(id)}
               className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
@@ -49,6 +51,7 @@ export default function Relatorios() {
 
       <div className="mt-6 print:mt-0">
         {rel === 'resumo' && <RelResumo />}
+        {rel === 'painel' && <RelPainelAusencias unidades={unidades} />}
         {rel === 'ausencias' && <RelAusencias unidades={unidades} />}
         {rel === 'pedidos' && <RelPedidos unidades={unidades} />}
         {rel === 'funcionarios' && <RelFuncionarios unidades={unidades} />}
