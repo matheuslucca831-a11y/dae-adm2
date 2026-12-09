@@ -112,7 +112,7 @@ export default function FormProdutividade({
     setListaAberta(false);
     setF((x) => ({ ...x, funcionario_id: o.id, vinculo: o.vinculo ?? '' }));
     // uma linha por unidade onde está lotado (ativo)
-    const lot = o.lotacoes.filter((x) => x.situacao === 'Ativo');
+    const lot = o.lotacoes.filter((x) => x.situacao === 'Ativa');
     setLinhas(lot.length
       ? lot.map((x) => novaLinha(x.unidade_id, x.carga_horaria ? `${x.carga_horaria}h` : ''))
       : [novaLinha('', o.carga_horaria_semanal ? `${o.carga_horaria_semanal}h` : '')]);
@@ -202,7 +202,7 @@ export default function FormProdutividade({
                   </li>
                 )}
                 {opcoes.map((o) => {
-                  const n = o.lotacoes.filter((x) => x.situacao === 'Ativo').length;
+                  const n = o.lotacoes.filter((x) => x.situacao === 'Ativa').length;
                   return (
                     <li key={o.id}>
                       <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => escolher(o)}
