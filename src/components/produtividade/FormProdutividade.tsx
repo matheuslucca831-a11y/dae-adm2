@@ -27,8 +27,10 @@ const novaLinha = (unidade_id = '', carga = ''): Linha =>
  * (já vêm as lotações ativas do cadastro), e cada linha vira uma produtividade.
  */
 export default function FormProdutividade({
-  competencia, item, preFuncionario, preUnidades, onFechar, onSalvo,
+  competencia, item, preFuncionario, preUnidades, onContagem, onFechar, onSalvo,
 }: {
+  /** Abre a contagem dia a dia deste profissional no mês da entrada */
+  onContagem?: (funcionarioId: string, competencia: string) => void;
   competencia: string;
   item: Produtividade | null;
   /** Vindo de "Quem falta": já abre com o profissional e só as unidades que faltam */
@@ -328,6 +330,9 @@ export default function FormProdutividade({
               {item ? 'Salvar alterações' : linhas.length > 1 ? `Registrar ${linhas.length} produtividades` : 'Registrar'}
             </Botao>
             <Botao variante="discreto" onClick={onFechar}>Cancelar</Botao>
+            {item && onContagem && (
+              <Botao variante="secundario" onClick={() => onContagem(item.funcionario_id, item.competencia)}>Contagem dia a dia</Botao>
+            )}
             {item && (excluir ? (
               <Botao variante="perigo" className="ml-auto mr-16 sm:mr-24" carregando={salvando} onClick={async () => {
                 setSalvando(true);

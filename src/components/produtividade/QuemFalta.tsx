@@ -34,6 +34,7 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
   const [erro, setErro] = useState<string | null>(null);
   const [soPendentes, setSoPendentes] = useState(true);
   const [busca, setBusca] = useState('');
+  const [unidade, setUnidade] = useState('');
 
   // começa com os médicos (dá para trocar)
   const [verTirados, setVerTirados] = useState(false);
@@ -65,7 +66,8 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
     };
   }, [supabase]);
 
-  const linhas = useMemo(() => {
+  // todas as linhas (antes do filtro de unidade): base para os botões de unidade
+  const todas = useMemo(() => {
     const t = normalizar(busca.trim());
     const porFunc = new Map<string, Produtividade[]>();
     for (const p of entradas) porFunc.set(p.funcionario_id, [...(porFunc.get(p.funcionario_id) ?? []), p]);
@@ -85,12 +87,25 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
             entregas.push({ unidade_id: p.unidade_id ?? '', unidade: p.unidade_nome ?? 'Sem unidade', recebida: p });
           }
         }
-        const faltam = entregas.filter((e) => !e.recebida);
-        return { f, entregas, faltam };
-      })
-      .filter((x) => x.entregas.length > 0 || !soPendentes)
-      .filter((x) => !soPendentes || x.faltam.length > 0);
-  }, [funcs, entradas, busca, soPendentes, verTirados]);
+        return { f, entregas };
+      });
+  }, [funcs, entradas, busca, verTirados]);
+
+  // unidades que ainda têm entrega faltando (para cobrar a unidade)
+  const unidadesPendentes = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const x of todas) for (const e of x.entregas) if (!e.recebida) m.set(e.unidade, (m.get(e.unidade) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
+  }, [todas]);
+
+  const linhas = useMemo(() => todas
+    .map((x) => {
+      // filtrando uma unidade, só o quadradinho dela aparece
+      const entregas = unidade ? x.entregas.filter((e) => e.unidade === unidade) : x.entregas;
+      return { ...x, entregas, faltam: entregas.filter((e) => !e.recebida) };
+    })
+    .filter((x) => x.entregas.length > 0 || (!soPendentes && !unidade))
+    .filter((x) => !soPendentes || x.faltam.length > 0), [todas, unidade, soPendentes]);
   const tirados = (funcs ?? []).filter((f) => f.sem_produtividade).length;
   const fora = useMemo(() => (funcs ?? []).filter((f) => !participa(f)), [funcs]);
 
@@ -114,9 +129,27 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
         <IncluirProfissional fora={fora} onIncluir={(id) => marcar(id, { com_produtividade: true, sem_produtividade: false })} />
       </div>
       {erro && <div className="mt-3"><Aviso>{erro}</Aviso></div>}
+      {unidadesPendentes.length > 0 && (
+        <div className="mt-3 print:hidden">
+          <span className="mb-1.5 block text-xs font-semibold text-slate-gray">Unidades com entrega faltando (clique para ver quem falta em cada uma)</span>
+          <div className="flex flex-wrap gap-1.5">
+            {unidade && (
+              <button type="button" onClick={() => setUnidade('')} className="rounded-full bg-acento px-3 py-1 text-xs font-semibold text-white">
+                Todas as unidades
+              </button>
+            )}
+            {unidadesPendentes.map(([u, n]) => (
+              <button key={u} type="button" onClick={() => setUnidade(unidade === u ? '' : u)} aria-pressed={unidade === u}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${unidade === u ? 'border-[#c94a4a] bg-[#c94a4a] text-white' : 'border-[#e2a3a3] bg-[#fdf2f2] text-[#c94a4a] hover:border-[#c94a4a]'}`}>
+                {u} · {n}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {funcs && (
         <p className="mt-3 text-sm text-tinta-suave">
-          {nomeCompetencia(competencia)}: {soPendentes
+          {nomeCompetencia(competencia)}{unidade ? ` · ${unidade}` : ''}: {soPendentes
             ? `${linhas.length} profissiona${linhas.length === 1 ? 'l' : 'is'} com ${faltando} entrega${faltando === 1 ? '' : 's'} faltando.`
             : `${total - faltando} de ${total} entregas recebidas.`}
           {' '}Clique numa unidade em vermelho para registrar a entrada.
