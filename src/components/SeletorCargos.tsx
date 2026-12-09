@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useCargos } from '@/components/CampoCargo';
 import CampoBusca from '@/components/CampoBusca';
@@ -13,11 +14,15 @@ export default function SeletorCargos({ valor, onChange, rotulo, atalhos = [] }:
   atalhos?: { rotulo: string; prefixo: string }[];
 }) {
   const todos = useCargos();
+  const [verTodos, setVerTodos] = useState(false);
+  // muitos cargos escolhidos: mostra só os primeiros, para não ocupar a tela
+  const LIMITE = 6;
+  const mostrados = verTodos ? valor : valor.slice(0, LIMITE);
   return (
     <div className="rounded-lg border border-linha bg-white p-3 print:hidden">
       <span className="mb-1.5 block text-xs font-semibold text-slate-gray">{rotulo ?? 'Cargos (pode escolher mais de um; sem nenhum, mostra todos)'}</span>
       <div className="flex flex-wrap items-center gap-2">
-        {valor.map((c) => (
+        {mostrados.map((c) => (
           <span key={c} className="inline-flex items-center gap-1 rounded-full bg-acento-claro py-1 pl-3 pr-1 text-sm font-medium text-acento-escuro">
             {c}
             <button type="button" aria-label={`Tirar ${c}`} onClick={() => onChange(valor.filter((x) => x !== c))} className="rounded-full p-0.5 hover:bg-white/70">
@@ -25,6 +30,11 @@ export default function SeletorCargos({ valor, onChange, rotulo, atalhos = [] }:
             </button>
           </span>
         ))}
+        {valor.length > LIMITE && (
+          <button type="button" onClick={() => setVerTodos((v) => !v)} className="rounded-full bg-papel px-3 py-1 text-sm font-semibold text-acento hover:underline">
+            {verTodos ? 'mostrar menos' : `e mais ${valor.length - LIMITE}`}
+          </button>
+        )}
         <div className="min-w-64 flex-1">
           <CampoBusca valor="" ariaLabel="Acrescentar cargo" placeholder={valor.length ? 'Acrescentar outro cargo' : 'Digite o cargo'}
             opcoes={todos.filter((c) => !valor.includes(c)).map((c) => ({ valor: c, rotulo: c }))}

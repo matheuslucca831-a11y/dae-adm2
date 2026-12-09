@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Check, Plus, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { dataBR, mensagemErro, nomeCompetencia, normalizar } from '@/lib/formato';
 import { buscarTudo } from '@/lib/buscarTudo';
@@ -109,7 +110,7 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
             <thead>
               <tr>
                 <th className={thCls}>Profissional</th>
-                <th className={thCls}>Unidades (verde: chegou · vermelho: falta)</th>
+                <th className={thCls}>Unidades (verde: chegou · vermelho: falta, clique para registrar)</th>
                 <th className={`${thCls} print:hidden`}><span className="sr-only">Ações</span></th>
               </tr>
             </thead>
@@ -128,18 +129,25 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
                   </td>
                   <td className={tdCls}>
                     {entregas.length === 0 && <span className="text-xs text-tinta-suave">Sem lotação ativa</span>}
-                    <div className="flex flex-wrap gap-1.5">
+                    {/* um quadradinho por unidade, todos do mesmo tamanho (fica alinhado) */}
+                    <div className="flex flex-wrap gap-2">
                       {entregas.map((e) => e.recebida ? (
-                        <span key={e.unidade_id} title={`Recebida em ${dataBR(e.recebida.data_registro)}`}
-                          className="rounded-full bg-[#e6f4ea] px-2.5 py-1 text-xs font-semibold text-[#046645]">
-                          ✓ {e.unidade} · {dataBR(e.recebida.data_registro)}
-                          {e.recebida.atendimentos !== null && ` · ${e.recebida.atendimentos} atend.`}
-                        </span>
+                        <div key={e.unidade_id} title={`Recebida em ${dataBR(e.recebida.data_registro)}`}
+                          className="flex h-16 w-40 flex-col justify-between rounded-md border border-[#9fd8b4] bg-[#e6f4ea] px-2.5 py-1.5 text-[#046645]">
+                          <span className="line-clamp-2 text-[11px] font-semibold leading-tight">{e.unidade}</span>
+                          <span className="flex items-center gap-1 text-[11px]">
+                            <Check className="size-3.5" aria-hidden /> {dataBR(e.recebida.data_registro).slice(0, 5)}
+                            {e.recebida.atendimentos !== null && <span className="opacity-80">· {e.recebida.atendimentos} at.</span>}
+                          </span>
+                        </div>
                       ) : (
                         <button key={e.unidade_id} type="button" onClick={() => onRegistrar(f, [e.unidade_id])}
                           title="Registrar a entrada desta unidade"
-                          className="rounded-full bg-[#fde8e8] px-2.5 py-1 text-xs font-semibold text-[#c94a4a] hover:ring-2 hover:ring-[#c94a4a]/30">
-                          ✗ {e.unidade} · falta
+                          className="flex h-16 w-40 flex-col justify-between rounded-md border border-dashed border-[#e2a3a3] bg-[#fdf2f2] px-2.5 py-1.5 text-left text-[#c94a4a] hover:border-[#c94a4a] hover:bg-[#fde8e8]">
+                          <span className="line-clamp-2 text-[11px] font-semibold leading-tight">{e.unidade}</span>
+                          <span className="flex items-center gap-1 text-[11px] font-semibold">
+                            <X className="size-3.5" aria-hidden /> Falta <Plus className="ml-auto size-3.5 print:hidden" aria-hidden />
+                          </span>
                         </button>
                       ))}
                     </div>
