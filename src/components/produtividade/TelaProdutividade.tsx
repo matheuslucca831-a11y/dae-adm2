@@ -80,10 +80,10 @@ export default function TelaProdutividade() {
           <option value="">Todas as unidades</option>
           {unidades.map((u) => <option key={u}>{u}</option>)}
         </Selecao>
-        <Selecao value={categoria} onChange={(e) => setCategoria(e.target.value)} aria-label="Categoria" className={campoCls}>
+        <select value={categoria} onChange={(e) => setCategoria(e.target.value)} aria-label="Categoria" className={campoCls}>
           <option value="">Todas as categorias</option>
           {CATEGORIAS_PRODUTIVIDADE.map((c) => <option key={c}>{c}</option>)}
-        </Selecao>
+        </select>
         <Botao onClick={() => setForm({ aberto: true, item: null })}>
           <Plus className="size-4" aria-hidden /> Registrar produtividade
         </Botao>

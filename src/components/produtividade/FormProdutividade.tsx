@@ -227,9 +227,10 @@ export default function FormProdutividade({
           </Campo>
 
           <Campo rotulo="Categoria *">
-            <Selecao value={f.categoria} onChange={(e) => { set('categoria', e.target.value); setConfirmarRepetida(false); }} className={inputCls}>
+            {/* poucas opções fixas: select comum */}
+            <select value={f.categoria} onChange={(e) => { set('categoria', e.target.value); setConfirmarRepetida(false); }} className={inputCls}>
               {CATEGORIAS_PRODUTIVIDADE.map((c) => <option key={c}>{c}</option>)}
-            </Selecao>
+            </select>
           </Campo>
           {vinculos.length > 1 ? (
             <Campo rotulo="Vínculo">
