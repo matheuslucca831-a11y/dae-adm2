@@ -7,7 +7,9 @@ import { dataBR, mensagemErro, nomeCompetencia, normalizar } from '@/lib/formato
 import { buscarTudo } from '@/lib/buscarTudo';
 import { participa, type Produtividade } from '@/lib/produtividade';
 import IncluirProfissional from './IncluirProfissional';
-import BotaoTirar from './BotaoTirar';
+import { useRouter } from 'next/navigation';
+import { IdCard, Undo2, UserMinus } from 'lucide-react';
+import MenuAcoes from '@/components/MenuAcoes';
 import { Aviso, TabelaWrap, campoCls, tdCls, thCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
 
@@ -35,7 +37,8 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
 
   // começa com os médicos (dá para trocar)
   const [verTirados, setVerTirados] = useState(false);
-  const [tirando, setTirando] = useState<string | null>(null);
+  const [, setTirando] = useState<string | null>(null);
+  const router = useRouter();
 
   // "não tem produtividade": sai desta lista e da matriz (fica guardado no cadastro)
   async function marcar(id: string, dados: Partial<Pick<Func, 'sem_produtividade' | 'com_produtividade'>>) {
@@ -139,11 +142,9 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
               )}
               {linhas.map(({ f, entregas, faltam }) => (
                 <tr key={f.id} className="align-top hover:bg-papel/50">
-                  <td className={`${tdCls} group`}>
+                  <td className={tdCls}>
                     <span className="font-medium">{f.nome}</span>
-                    {!f.sem_produtividade && <BotaoTirar tirado={false} disabled={tirando === f.id} onClick={() => marcarSem(f, true)} />}
                     <span className="block text-xs text-tinta-suave">{[f.cargo, f.vinculo].filter(Boolean).join(' · ')}</span>
-                    {f.sem_produtividade && <BotaoTirar tirado disabled={tirando === f.id} onClick={() => marcarSem(f, false)} />}
                   </td>
                   <td className={tdCls}>
                     {entregas.length === 0 && <span className="text-xs text-tinta-suave">Sem lotação ativa</span>}
@@ -171,12 +172,20 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
                     </div>
                   </td>
                   <td className={`${tdCls} whitespace-nowrap text-right print:hidden`}>
+                    <div className="flex items-center justify-end gap-2">
                     {faltam.length > 1 && (
                       <button type="button" onClick={() => onRegistrar(f, faltam.map((x) => x.unidade_id))}
                         className="text-xs font-semibold text-acento hover:underline">
                         Registrar as {faltam.length} que faltam
                       </button>
                     )}
+                    <MenuAcoes rotulo={`Mais ações de ${f.nome}`} itens={[
+                      f.sem_produtividade
+                        ? { rotulo: 'Voltar para a produtividade', icone: Undo2, onClick: () => marcarSem(f, false) }
+                        : { rotulo: 'Tirar da produtividade', icone: UserMinus, perigo: true, onClick: () => marcarSem(f, true) },
+                      { rotulo: 'Abrir cadastro', icone: IdCard, onClick: () => router.push(`/funcionarios/perfil?id=${f.id}`) },
+                    ]} />
+                    </div>
                   </td>
                 </tr>
               ))}

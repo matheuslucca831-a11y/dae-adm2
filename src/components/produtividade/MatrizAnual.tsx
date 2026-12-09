@@ -7,7 +7,9 @@ import { hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import { buscarTudo } from '@/lib/buscarTudo';
 import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, participa, type Produtividade } from '@/lib/produtividade';
 import IncluirProfissional from './IncluirProfissional';
-import BotaoTirar from './BotaoTirar';
+import { useRouter } from 'next/navigation';
+import { IdCard, Undo2, UserMinus } from 'lucide-react';
+import MenuAcoes from '@/components/MenuAcoes';
 import { Paginacao, usePaginacao } from '@/components/Paginacao';
 import { Aviso, TabelaWrap, campoCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
@@ -154,6 +156,7 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
   }
 
   const carregando = !entradas || !funcs;
+  const router = useRouter();
   const doCadastroIds = new Set((funcs ?? []).map((f) => f.id));
   // quantos meses já deveriam ter chegado (ano atual: até o mês passado)
   const hoje = hojeISO();
@@ -212,12 +215,13 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
                   <th key={m} className="border-b border-linha bg-papel px-1 py-2.5 text-center text-xs font-semibold text-acento">{m}/{String(ano).slice(2)}</th>
                 ))}
                 <th className="border-b border-linha bg-papel px-2 py-2.5 text-center text-xs font-semibold text-slate-gray">Total</th>
+                <th className="border-b border-linha bg-papel px-1 print:hidden"><span className="sr-only">Ações</span></th>
               </tr>
             </thead>
             <tbody>
-              {carregando && <tr><td colSpan={15} className="px-3 py-4 text-tinta-suave">Carregando…</td></tr>}
+              {carregando && <tr><td colSpan={16} className="px-3 py-4 text-tinta-suave">Carregando…</td></tr>}
               {!carregando && grupos.length === 0 && (
-                <tr><td colSpan={15} className="px-3 py-4 text-tinta-suave">Ninguém com esses filtros.</td></tr>
+                <tr><td colSpan={16} className="px-3 py-4 text-tinta-suave">Ninguém com esses filtros.</td></tr>
               )}
               {!carregando && pag.visiveis.map((gr) => (
                 <Fragment key={gr.funcionario_id}>
@@ -228,16 +232,12 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
                     return (
                       <tr key={l.chave} className="hover:bg-papel/40">
                         {i === 0 && (
-                          <td rowSpan={gr.linhas.length} className="group sticky left-0 z-10 border-b border-linha bg-white px-3 py-2 align-top">
-                            <span className="text-[13px] font-semibold leading-tight">{gr.nome}</span>
-                            {!gr.tirado && doCadastroIds.has(gr.funcionario_id) && (
-                              <BotaoTirar tirado={false} onClick={() => marcar(gr.funcionario_id, { sem_produtividade: true })} />
-                            )}
+                          <td rowSpan={gr.linhas.length} className="sticky left-0 z-10 border-b border-linha bg-white px-3 py-2 align-top">
+                            <span className="block text-[13px] font-semibold leading-tight">{gr.nome}</span>
                             <span className="mt-0.5 block text-[11px] text-tinta-suave">{[gr.cargo, gr.vinculo].filter(Boolean).join(' · ')}</span>
                             {gr.linhas.length > 1 && (
                               <span className="mt-1 inline-block rounded-full bg-acento-claro px-2 py-0.5 text-[10px] font-semibold text-acento">{gr.linhas.length} unidades</span>
                             )}
-                            {gr.tirado && <BotaoTirar tirado onClick={() => marcar(gr.funcionario_id, { sem_produtividade: false })} />}
                           </td>
                         )}
                         <td className={`${borda} px-3 py-2 text-[12px]`}>
@@ -272,6 +272,18 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
                         <td className={`${borda} px-2 py-1.5 text-center`}>
                           <span title={n >= esperado ? 'Em dia' : `Esperado até agora: ${esperado}`} className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${n >= esperado ? 'bg-[#e6f4ea] text-[#046645]' : 'bg-[#fde8e8] text-[#c94a4a]'}`}>{n}/12</span>
                         </td>
+                        {i === 0 && (
+                          <td rowSpan={gr.linhas.length} className="border-b border-linha px-1 align-middle print:hidden">
+                            {doCadastroIds.has(gr.funcionario_id) && (
+                              <MenuAcoes rotulo={`Mais ações de ${gr.nome}`} itens={[
+                                gr.tirado
+                                  ? { rotulo: 'Voltar para a produtividade', icone: Undo2, onClick: () => marcar(gr.funcionario_id, { sem_produtividade: false }) }
+                                  : { rotulo: 'Tirar da produtividade', icone: UserMinus, perigo: true, onClick: () => marcar(gr.funcionario_id, { sem_produtividade: true }) },
+                                { rotulo: 'Abrir cadastro', icone: IdCard, onClick: () => router.push(`/funcionarios/perfil?id=${gr.funcionario_id}`) },
+                              ]} />
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
