@@ -5,7 +5,7 @@ import { Building2, Check, FileSignature, Inbox, Search, Send, Undo2, X } from '
 import { createClient } from '@/lib/supabase/client';
 import { dataBR, mensagemErro, normalizar } from '@/lib/formato';
 import {
-  CAMPOS_LANCAMENTO, CATEGORIAS, SITUACOES_ANDAMENTO, SITUACOES_CONCLUIDO, detalhe, linhaDoTempo, textoEnvio1Doc, type Categoria, type Lancamento,
+  CAMPOS_LANCAMENTO, CATEGORIAS, SITUACOES_ANDAMENTO, SITUACOES_CONCLUIDO, detalhe, linhaDoTempo, textoEnvio1Doc, textoLivro, type Categoria, type Lancamento,
 } from '@/lib/lancamentos';
 import { Aviso, inputCls } from '@/components/ui';
 import { buscarTudo } from '@/lib/buscarTudo';
@@ -54,7 +54,7 @@ function frase(l: Lancamento) {
     case 'Enviado ao RH':
     case 'Concluído':
       return `${l.diretora === 'Dispensado' ? 'Conferido pela DAE' : `Aprovado${quem}${quando}`} e enviado ao ${rh}` +
-        `${l.enviado_rh_em ? ` em ${dataBR(l.enviado_rh_em)}` : ''}. Concluído na DAE; o RH só entra em contato se houver algum problema.`;
+        `${l.enviado_rh_em ? ` em ${dataBR(l.enviado_rh_em)}` : ''}${textoLivro(l) ? ` (${textoLivro(l)})` : ''}. Concluído na DAE; o RH só entra em contato se houver algum problema.`;
     case 'Devolvido': return `Devolvido pela Diretoria${quando}. Motivo: ${l.diretora_obs ?? 'não informado'}. Procure a DAE para corrigir.`;
     case 'Não autorizado': return `Não autorizado pela Diretoria${quando}. Motivo: ${l.diretora_obs ?? 'não informado'}.`;
     default: return l.situacao_rh;

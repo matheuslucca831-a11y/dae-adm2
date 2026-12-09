@@ -3,13 +3,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FileText, Search, Send } from 'lucide-react';
+import { BookOpen, FileText, Search, Send } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { dataBR, mensagemErro, normalizar } from '@/lib/formato';
+import { dataBR, hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import { CAMPOS_TABELA, CATEGORIAS, DESTINOS_RH, detalhe, primeiro, type Categoria, type Lancamento } from '@/lib/lancamentos';
 import { buscarTudo } from '@/lib/buscarTudo';
 import { Paginacao, usePaginacao } from '@/components/Paginacao';
-import { Aviso, Botao, TabelaWrap, campoCls, inputCls, tdCls, thCls } from '@/components/ui';
+import { Aviso, Botao, Campo, TabelaWrap, campoCls, inputCls, tdCls, thCls } from '@/components/ui';
 import { Selecao } from '@/components/CampoBusca';
 
 const SEM_DESTINO = 'Sem destino';
@@ -20,6 +20,9 @@ type Filtros = { situacao: Situacao; busca: string; categoria: '' | Categoria; u
 const FILTROS_INICIAIS: Filtros = { situacao: 'livres', busca: '', categoria: '', unidade: '', rh: '' };
 
 const avisoDe = (l: Lancamento) => primeiro(l.aviso_rh_itens)?.aviso ?? null;
+
+/** Envio pelo livro (caderno) de protocolo, sem Aviso */
+type Livro = { pagina: string; data: string; lado: 'Frente' | 'Verso' };
 
 /** Tudo o que está pronto para o RH (pedidos, ponto e avaliações), agrupado por RH, para gerar um Aviso só */
 export default function EnviosRH() {
@@ -32,6 +35,7 @@ export default function EnviosRH() {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
   const [fil, setFil] = useState<Filtros>(FILTROS_INICIAIS);
+  const [ok, setOk] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
@@ -103,6 +107,18 @@ export default function EnviosRH() {
     setVersao((v) => v + 1);
   }
 
+  async function registrarLivro(ids: string[], livro: Livro) {
+    setOcupado('livro');
+    const { data, error } = await supabase.from('lancamentos')
+      .update({ situacao_rh: 'Enviado ao RH', livro_pagina: livro.pagina.trim() || null, livro_data: livro.data || null, livro_lado: livro.lado })
+      .in('id', ids).select('id');
+    setOcupado(null);
+    if (error) return setErro(mensagemErro(error));
+    setErro(null);
+    setOk(`${data?.length ?? 0} ${data?.length === 1 ? 'pedido registrado' : 'pedidos registrados'} como enviado${data?.length === 1 ? '' : 's'} ao RH pelo livro de protocolo.`);
+    setVersao((v) => v + 1);
+  }
+
   async function gerar(destino: string, ids: string[]) {
     setOcupado(destino);
     const { data, error } = await supabase.rpc('gerar_aviso_rh', { p_lancamentos: ids });
@@ -116,7 +132,7 @@ export default function EnviosRH() {
       <h1 className="text-2xl font-bold">Envios RH</h1>
       <p className="mt-1 text-tinta-suave">
         Tudo o que está pronto para o RH num lugar só: pedidos, ponto e avaliações já assinados, separados por RH.
-        Marque o que vai junto e gere um Aviso numerado para imprimir.
+        Marque o que vai junto e gere um Aviso numerado para imprimir, ou, para um ou dois documentos, registre que foi pelo livro de protocolo.
       </p>
       {porCategoria.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -170,6 +186,7 @@ export default function EnviosRH() {
       )}
 
       {erro && <div className="mt-4"><Aviso>{erro}</Aviso></div>}
+      {ok && <div className="mt-4"><Aviso tom="info">{ok}</Aviso></div>}
       {carregando && <p className="mt-6 text-sm text-tinta-suave" role="status">Carregando…</p>}
       {!carregando && lista.length === 0 && (
         <div className="mt-6 rounded-lg border border-dashed border-linha bg-white p-8 text-sm text-tinta-suave">
@@ -186,20 +203,23 @@ export default function EnviosRH() {
 
       {grupos.map(([destino, ls]) => (
         <GrupoRH key={destino} destino={destino} itens={ls} selecionados={selecionados} ocupado={ocupado}
-          onAlternar={alternar} onGerar={gerar} onDestino={definirDestino} />
+          onAlternar={alternar} onGerar={gerar} onDestino={definirDestino} onLivro={registrarLivro} />
       ))}
     </div>
   );
 }
 
 /** Um RH: lista paginada, marcação e botão de gerar o Aviso */
-function GrupoRH({ destino, itens, selecionados, ocupado, onAlternar, onGerar, onDestino }: {
+function GrupoRH({ destino, itens, selecionados, ocupado, onAlternar, onGerar, onDestino, onLivro }: {
   destino: string; itens: Lancamento[]; selecionados: Set<string>; ocupado: string | null;
   onAlternar: (ids: string[], marcar: boolean) => void;
   onGerar: (destino: string, ids: string[]) => void;
   onDestino: (l: Lancamento, destino: string) => void;
+  onLivro: (ids: string[], livro: Livro) => Promise<void>;
 }) {
   const pag = usePaginacao(itens, 25);
+  const [livro, setLivro] = useState<Livro | null>(null);
+  const [erroLivro, setErroLivro] = useState<string | null>(null);
   const semDestino = destino === SEM_DESTINO;
   // marcar e gerar valem para todos os itens filtrados deste RH, não só para a página aberta
   const livres = itens.filter((l) => !avisoDe(l));
@@ -217,11 +237,53 @@ function GrupoRH({ destino, itens, selecionados, ocupado, onAlternar, onGerar, o
           </p>
         </div>
         {!semDestino && livres.length > 0 && (
-          <Botao disabled={marcados.length === 0} carregando={ocupado === destino} onClick={() => onGerar(destino, marcados)}>
-            <Send className="size-4" aria-hidden /> Gerar aviso ao {destino} ({marcados.length})
-          </Botao>
+          <div className="flex flex-wrap gap-2">
+            <Botao variante="secundario" disabled={marcados.length === 0} onClick={() => { setErroLivro(null); setLivro(livro ? null : { pagina: '', data: hojeISO(), lado: 'Frente' }); }}>
+              <BookOpen className="size-4" aria-hidden /> Livro de protocolo ({marcados.length})
+            </Botao>
+            <Botao disabled={marcados.length === 0} carregando={ocupado === destino} onClick={() => onGerar(destino, marcados)}>
+              <Send className="size-4" aria-hidden /> Gerar aviso ao {destino} ({marcados.length})
+            </Botao>
+          </div>
         )}
       </div>
+      {livro && !semDestino && (
+        <div className="mb-3 rounded-lg border border-acento/40 bg-acento-claro/40 p-3">
+          <p className="text-sm font-semibold">
+            Registrar {marcados.length === 1 ? 'o pedido marcado' : `os ${marcados.length} pedidos marcados`} como entregue{marcados.length === 1 ? '' : 's'} ao {destino} pelo livro de protocolo (sem Aviso)
+          </p>
+          <p className="text-xs text-tinta-suave">Confira as caixinhas marcadas na lista abaixo. Preencha a página ou o dia do livro (ou os dois).</p>
+          {marcados.length > 2 && (
+            <p className="mt-1 text-xs font-semibold text-erro">
+              Atenção: {marcados.length} pedidos estão marcados. Se só alguns foram pelo livro, desmarque os outros antes de confirmar.
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            <Campo rotulo="Página do livro">
+              <input value={livro.pagina} onChange={(e) => setLivro({ ...livro, pagina: e.target.value })} placeholder="ex.: 37" className={`${campoCls} w-28`} />
+            </Campo>
+            <Campo rotulo="Dia">
+              <input type="date" value={livro.data} onChange={(e) => setLivro({ ...livro, data: e.target.value })} className={campoCls} />
+            </Campo>
+            <Campo rotulo="Frente ou verso">
+              <select value={livro.lado} onChange={(e) => setLivro({ ...livro, lado: e.target.value as Livro['lado'] })} className={campoCls}>
+                <option>Frente</option>
+                <option>Verso</option>
+              </select>
+            </Campo>
+            <Botao carregando={ocupado === 'livro'} disabled={marcados.length === 0} onClick={async () => {
+              if (!livro.pagina.trim() && !livro.data) return setErroLivro('Preencha a página ou o dia do livro.');
+              setErroLivro(null);
+              await onLivro(marcados, livro);
+              setLivro(null);
+            }}>
+              Confirmar envio ({marcados.length})
+            </Botao>
+            <Botao variante="discreto" onClick={() => setLivro(null)}>Cancelar</Botao>
+          </div>
+          {erroLivro && <div className="mt-2"><Aviso>{erroLivro}</Aviso></div>}
+        </div>
+      )}
       <TabelaWrap>
         <table className="w-full text-sm">
           <thead>

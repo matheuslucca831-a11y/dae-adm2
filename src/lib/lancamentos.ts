@@ -96,6 +96,10 @@ export type Lancamento = {
   /** a unidade mandou direto ao RH pelo 1Doc; a DAE só registrou */
   enviado_1doc: boolean;
   numero_1doc: string | null;
+  /** Entregue ao RH pelo livro de protocolo (sem Aviso) */
+  livro_pagina: string | null;
+  livro_data: string | null;
+  livro_lado: 'Frente' | 'Verso' | null;
   /** só nas listas (CAMPOS_TABELA): cargo atual do funcionário, para filtrar */
   funcionario?: { cargo: string | null } | null;
   // O Supabase pode devolver lista ou objeto (relação 1 para 1); use primeiro()
@@ -109,7 +113,7 @@ export const CAMPOS_LANCAMENTO =
   'motivo_ocorrencia, testemunha, horario_entrada, horario_saida_almoco, horario_retorno_almoco, horario_saida, ' +
   'diretora, diretora_obs, diretora_em, diretor_id, diretor_nome, data_assinatura, situacao_rh, destino_rh, enviado_rh_em, baixa_em, ' +
   'avaliacao_etapa, avaliacao_unidade_em, avaliacao_devolvida_em, avaliacao_rodada, avaliacao_chegou_de, avaliacao_anterior, avaliacao_trilha, ' +
-  'segundo_vinculo, matricula, enviado_1doc, numero_1doc';
+  'segundo_vinculo, matricula, enviado_1doc, numero_1doc, livro_pagina, livro_data, livro_lado';
 
 /** Para a tabela: inclui 1Doc e Aviso RH */
 export const CAMPOS_TABELA =
@@ -121,6 +125,14 @@ export const podeEditar = (l: Lancamento) =>
 
 /** Texto do envio pelo 1Doc da unidade ("pela unidade, no 1Doc nº 123") */
 export const textoEnvio1Doc = (l: Lancamento) => `pela unidade, no 1Doc${l.numero_1doc ? ` nº ${l.numero_1doc}` : ''}`;
+
+/** 'livro de protocolo, pág. 12 (verso), 09/12/2026'; vazio se não foi pelo livro */
+export function textoLivro(l: Pick<Lancamento, 'livro_pagina' | 'livro_data' | 'livro_lado'>) {
+  if (!l.livro_pagina && !l.livro_data) return '';
+  const pag = l.livro_pagina ? `pág. ${l.livro_pagina}${l.livro_lado ? ` (${l.livro_lado.toLowerCase()})` : ''}` : l.livro_lado ? l.livro_lado.toLowerCase() : '';
+  const dia = l.livro_data ? l.livro_data.split('-').reverse().join('/') : '';
+  return `livro de protocolo${[pag, dia].filter(Boolean).length ? `, ${[pag, dia].filter(Boolean).join(', ')}` : ''}`;
+}
 
 export const DESTINOS_RH = ['RH SESAU', 'RH FSPSS'];
 export const DESTINOS_1DOC = ['Central de Regulação', 'Unidades onde atende', 'Outro'];

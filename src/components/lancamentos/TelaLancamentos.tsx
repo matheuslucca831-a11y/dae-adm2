@@ -9,7 +9,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { competenciaAtual, dataBR, fimDoMes, hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import {
-  CAMPOS_TABELA, CATEGORIAS, DESTINOS_RH, SITUACOES_ANDAMENTO, TIPO_CARTAO, TIPO_PROMOCAO, detalhe, tiposDe, tituloDe, podeEditar, primeiro, resumoHorarios, textoDecisao, textoEnvio1Doc, textoRodada,
+  CAMPOS_TABELA, CATEGORIAS, DESTINOS_RH, SITUACOES_ANDAMENTO, TIPO_CARTAO, TIPO_PROMOCAO, detalhe, tiposDe, tituloDe, podeEditar, primeiro, resumoHorarios, textoDecisao, textoEnvio1Doc, textoLivro, textoRodada,
   type Categoria, type Decisao, type Lancamento,
 } from '@/lib/lancamentos';
 import type { Perfil } from '@/lib/types';
@@ -802,7 +802,7 @@ function situacao(l: Lancamento): { selo: string; linhas: string[] } {
     const ultimo = l.avaliacao_trilha?.at(-1);
     const assinatura = l.diretora === 'Dispensado' ? 'Sem assinatura (promoção)' : l.diretora === 'Autorizado' ? `Assinada ${quem}` : 'Falta a assinatura';
     const nota = ultimo?.obs ? `“${ultimo.obs}”` : '';
-    if (enviado) return { selo: 'Enviado ao RH', linhas: [envio, nota].filter(Boolean) };
+    if (enviado) return { selo: 'Enviado ao RH', linhas: [envio, textoLivro(l), nota].filter(Boolean) };
     if (l.avaliacao_etapa === 'Na unidade') {
       return { selo: 'Na unidade', linhas: [`desde ${dataBR(l.avaliacao_unidade_em)}`, nota, assinatura].filter(Boolean) };
     }
@@ -812,7 +812,7 @@ function situacao(l: Lancamento): { selo: string; linhas: string[] } {
     };
   }
   if (l.enviado_1doc) return { selo: 'Enviado ao RH', linhas: [textoEnvio1Doc(l), l.destino_rh ?? ''].filter(Boolean) };
-  if (enviado) return { selo: 'Enviado ao RH', linhas: [envio] };
+  if (enviado) return { selo: 'Enviado ao RH', linhas: [envio, textoLivro(l)].filter(Boolean) };
   if (assinado(l)) return { selo: 'Pronto para o RH', linhas: [`Assinado ${quem}`, l.destino_rh ? '' : 'falta escolher o RH'].filter(Boolean) };
   return { selo: 'Aguardando assinatura', linhas: [] };
 }
