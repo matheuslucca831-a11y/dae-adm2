@@ -5,13 +5,14 @@ import { Check, Plus, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { dataBR, mensagemErro, nomeCompetencia, normalizar } from '@/lib/formato';
 import { buscarTudo } from '@/lib/buscarTudo';
-import type { Produtividade } from '@/lib/produtividade';
-import SeletorCargos from '@/components/SeletorCargos';
-import { useCargos } from '@/components/CampoCargo';
+import { participa, type Produtividade } from '@/lib/produtividade';
+import IncluirProfissional from './IncluirProfissional';
 import { Aviso, TabelaWrap, campoCls, tdCls, thCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
 
 type Func = Omit<OpcaoProfissional, 'lotacoes'> & {
+  sem_produtividade: boolean;
+  com_produtividade: boolean;
   lotacoes: (OpcaoProfissional['lotacoes'][number] & { unidade: { nome: string } | null })[];
 };
 type Entrega = { unidade_id: string; unidade: string; recebida: Produtividade | null };
@@ -26,20 +27,29 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
   onRegistrar: (f: OpcaoProfissional, unidades: string[]) => void;
 }) {
   const supabase = useMemo(() => createClient(), []);
-  const todosCargos = useCargos();
-  const [cargos, setCargos] = useState<string[] | null>(null);
   const [funcs, setFuncs] = useState<Func[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [soPendentes, setSoPendentes] = useState(true);
   const [busca, setBusca] = useState('');
 
   // começa com os médicos (dá para trocar)
-  const escolhidos = cargos ?? todosCargos.filter((c) => c.toUpperCase().startsWith('MÉDIC'));
+  const [verTirados, setVerTirados] = useState(false);
+  const [tirando, setTirando] = useState<string | null>(null);
+
+  // "não tem produtividade": sai desta lista e da matriz (fica guardado no cadastro)
+  async function marcar(id: string, dados: Partial<Pick<Func, 'sem_produtividade' | 'com_produtividade'>>) {
+    setTirando(id);
+    const { error } = await supabase.from('funcionarios').update(dados).eq('id', id);
+    setTirando(null);
+    if (error) return setErro(mensagemErro(error));
+    setFuncs((fs) => fs?.map((x) => (x.id === id ? { ...x, ...dados } : x)) ?? fs);
+  }
+  const marcarSem = (f: Func, valor: boolean) => marcar(f.id, { sem_produtividade: valor });
 
   useEffect(() => {
     let vivo = true;
     buscarTudo((de, ate) => supabase.from('funcionarios')
-      .select('id, nome, matricula, cargo, vinculo, vinculo_2, carga_horaria_semanal, lotacoes(situacao, unidade_id, carga_horaria, unidade:unidades(nome))')
+      .select('id, nome, matricula, cargo, vinculo, vinculo_2, carga_horaria_semanal, sem_produtividade, com_produtividade, lotacoes(situacao, unidade_id, carga_horaria, unidade:unidades(nome))')
       .eq('situacao', 'Ativo').order('nome').order('id').range(de, ate))
       .then(({ data, error }) => {
         if (!vivo) return;
@@ -52,12 +62,11 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
   }, [supabase]);
 
   const linhas = useMemo(() => {
-    const cs = new Set(escolhidos.map((c) => normalizar(c)));
     const t = normalizar(busca.trim());
     const porFunc = new Map<string, Produtividade[]>();
     for (const p of entradas) porFunc.set(p.funcionario_id, [...(porFunc.get(p.funcionario_id) ?? []), p]);
     return (funcs ?? [])
-      .filter((f) => !cs.size || cs.has(normalizar(f.cargo)))
+      .filter((f) => (verTirados ? f.sem_produtividade : participa(f)))
       .filter((f) => !t || normalizar(`${f.nome} ${f.matricula ?? ''}`).includes(t))
       .map((f) => {
         const recebidas = porFunc.get(f.id) ?? [];
@@ -77,22 +86,28 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
       })
       .filter((x) => x.entregas.length > 0 || !soPendentes)
       .filter((x) => !soPendentes || x.faltam.length > 0);
-  }, [funcs, entradas, escolhidos, busca, soPendentes]);
+  }, [funcs, entradas, busca, soPendentes, verTirados]);
+  const tirados = (funcs ?? []).filter((f) => f.sem_produtividade).length;
+  const fora = useMemo(() => (funcs ?? []).filter((f) => !participa(f)), [funcs]);
 
   const total = linhas.reduce((n, x) => n + x.entregas.length, 0);
   const faltando = linhas.reduce((n, x) => n + x.faltam.length, 0);
 
   return (
     <div className="mt-4">
-      <SeletorCargos valor={escolhidos} onChange={setCargos} rotulo="Cargos que entregam produtividade (começa com os médicos)"
-        atalhos={[{ rotulo: 'Médicos', prefixo: 'MÉDIC' }]} />
-      <div className="mt-3 flex flex-wrap items-center gap-3 print:hidden">
+      <p className="text-xs text-tinta-suave print:hidden">Na lista: todos os médicos (entram sozinhos) e quem foi incluído. Quem não entrega produtividade pode ser tirado.</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3 print:hidden">
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar profissional" aria-label="Buscar profissional"
           className={`${campoCls} min-w-56 flex-1`} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={soPendentes} onChange={(e) => setSoPendentes(e.target.checked)} className="size-4 accent-[var(--acento)]" />
           Só quem tem unidade faltando
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={verTirados} onChange={(e) => setVerTirados(e.target.checked)} className="size-4 accent-[var(--acento)]" />
+          Ver quem foi tirado ({tirados})
+        </label>
+        <IncluirProfissional fora={fora} onIncluir={(id) => marcar(id, { com_produtividade: true, sem_produtividade: false })} />
       </div>
       {erro && <div className="mt-3"><Aviso>{erro}</Aviso></div>}
       {funcs && (
@@ -126,6 +141,10 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
                   <td className={tdCls}>
                     <span className="font-medium">{f.nome}</span>
                     <span className="block text-xs text-tinta-suave">{[f.cargo, f.vinculo].filter(Boolean).join(' · ')}</span>
+                    <button type="button" disabled={tirando === f.id} onClick={() => marcarSem(f, !f.sem_produtividade)}
+                      className="mt-1 text-[11px] text-tinta-suave underline hover:text-erro disabled:opacity-50 print:hidden">
+                      {f.sem_produtividade ? 'Voltar para a produtividade' : 'Não tem produtividade (tirar da lista)'}
+                    </button>
                   </td>
                   <td className={tdCls}>
                     {entregas.length === 0 && <span className="text-xs text-tinta-suave">Sem lotação ativa</span>}

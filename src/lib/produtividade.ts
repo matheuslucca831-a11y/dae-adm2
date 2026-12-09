@@ -1,3 +1,5 @@
+import { normalizar } from '@/lib/formato';
+
 /** Produtividade (metas): uma por profissional, competência e unidade */
 export type Produtividade = {
   id: string;
@@ -28,3 +30,10 @@ export const CATEGORIAS_PRODUTIVIDADE = ['Meta', 'Outros'] as const;
 
 export const rotuloCategoria = (p: Pick<Produtividade, 'categoria' | 'categoria_outro'>) =>
   p.categoria === 'Outros' && p.categoria_outro ? `Outros: ${p.categoria_outro}` : p.categoria;
+
+/** Marcas do cadastro que dizem quem entra na produtividade */
+export type MarcasProdutividade = { cargo: string | null; sem_produtividade: boolean; com_produtividade: boolean };
+
+/** Entra na produtividade: médicos (automático) e quem foi incluído, menos quem foi tirado */
+export const participa = (f: MarcasProdutividade) =>
+  !f.sem_produtividade && (f.com_produtividade || normalizar(f.cargo).startsWith('medic'));

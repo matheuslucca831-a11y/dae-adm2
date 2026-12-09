@@ -5,31 +5,22 @@ import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import { buscarTudo } from '@/lib/buscarTudo';
-import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, type Produtividade } from '@/lib/produtividade';
-import SeletorCargos from '@/components/SeletorCargos';
-import { useCargos } from '@/components/CampoCargo';
+import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, participa, type Produtividade } from '@/lib/produtividade';
+import IncluirProfissional from './IncluirProfissional';
 import { Paginacao, usePaginacao } from '@/components/Paginacao';
 import { Aviso, TabelaWrap, campoCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
 
 type Func = Omit<OpcaoProfissional, 'lotacoes'> & {
+  sem_produtividade: boolean;
+  com_produtividade: boolean;
   lotacoes: { situacao: string; unidade_id: string; carga_horaria: number | null; unidade: { nome: string } | null }[];
 };
 /** Uma linha da matriz: um profissional numa unidade */
 type Linha = { chave: string; unidade_id: string | null; unidade: string; carga: string };
-type Grupo = { funcionario_id: string; nome: string; cargo: string; vinculo: string | null; linhas: Linha[] };
+type Grupo = { funcionario_id: string; nome: string; cargo: string; vinculo: string | null; linhas: Linha[]; tirado: boolean };
 
 const MESES = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
-const CHAVE_CARGOS = 'dae:produtividade:cargos';
-
-function lerCargos(): string[] | null {
-  try {
-    const v = localStorage.getItem(CHAVE_CARGOS);
-    return v ? (JSON.parse(v) as string[]) : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Matriz do ano: uma linha por profissional e unidade (quem atende em duas unidades tem duas linhas),
@@ -38,27 +29,15 @@ function lerCargos(): string[] | null {
  */
 export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbrir: (p: Produtividade) => void }) {
   const supabase = useMemo(() => createClient(), []);
-  const todosCargos = useCargos();
   const [ano, setAno] = useState(() => Number(hojeISO().slice(0, 4)));
   const [entradas, setEntradas] = useState<Produtividade[] | null>(null);
   const [funcs, setFuncs] = useState<Func[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [cargos, setCargosEstado] = useState<string[] | null>(() => lerCargos());
+  const [verTirados, setVerTirados] = useState(false);
   const [busca, setBusca] = useState('');
   const [categoria, setCategoria] = useState('');
   const [carga, setCarga] = useState('');
   const [salvando, setSalvando] = useState<string | null>(null);
-
-  // começa com os médicos; a escolha fica guardada neste navegador
-  const escolhidos = cargos ?? todosCargos.filter((c) => c.toUpperCase().startsWith('MÉDIC'));
-  function setCargos(cs: string[]) {
-    setCargosEstado(cs);
-    try {
-      localStorage.setItem(CHAVE_CARGOS, JSON.stringify(cs));
-    } catch {
-      /* sem armazenamento: só não lembra */
-    }
-  }
 
   useEffect(() => {
     let vivo = true;
@@ -79,7 +58,7 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
   useEffect(() => {
     let vivo = true;
     buscarTudo((de, ate) => supabase.from('funcionarios')
-      .select('id, nome, matricula, cargo, vinculo, vinculo_2, carga_horaria_semanal, lotacoes(situacao, unidade_id, carga_horaria, unidade:unidades(nome))')
+      .select('id, nome, matricula, cargo, vinculo, vinculo_2, carga_horaria_semanal, sem_produtividade, com_produtividade, lotacoes(situacao, unidade_id, carga_horaria, unidade:unidades(nome))')
       .eq('situacao', 'Ativo').order('nome').order('id').range(de, ate))
       .then(({ data, error }) => {
         if (!vivo) return;
@@ -103,16 +82,17 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
   }, [entradas, categoria]);
 
   const grupos = useMemo(() => {
-    const cs = new Set(escolhidos.map((c) => normalizar(c)));
-    const vale = (cargo: string | null | undefined) => !cs.size || cs.has(normalizar(cargo));
+    const doCadastro = new Map((funcs ?? []).map((f) => [f.id, f]));
+    // quem aparece: médicos e incluídos (ou, marcando a opção, só quem foi tirado)
+    const aparece = (f: Func) => (verTirados ? f.sem_produtividade : participa(f));
     const g = new Map<string, Grupo>();
     const linha = (gr: Grupo, unidade_id: string | null, unidade: string, cargaH: string) => {
       const chave = `${gr.funcionario_id}|${unidade_id ?? ''}`;
       if (!gr.linhas.some((l) => l.chave === chave)) gr.linhas.push({ chave, unidade_id, unidade, carga: cargaH });
     };
     for (const f of funcs ?? []) {
-      if (!vale(f.cargo)) continue;
-      const gr: Grupo = { funcionario_id: f.id, nome: f.nome, cargo: f.cargo ?? '', vinculo: f.vinculo, linhas: [] };
+      if (!aparece(f)) continue;
+      const gr: Grupo = { funcionario_id: f.id, nome: f.nome, cargo: f.cargo ?? '', vinculo: f.vinculo, linhas: [], tirado: f.sem_produtividade };
       const lot = f.lotacoes.filter((x) => x.situacao === 'Ativa');
       for (const x of lot) linha(gr, x.unidade_id, x.unidade?.nome ?? 'Sem unidade', x.carga_horaria ? `${x.carga_horaria}h` : '');
       if (!lot.length) linha(gr, null, 'Sem lotação', f.carga_horaria_semanal ? `${f.carga_horaria_semanal}h` : '');
@@ -120,10 +100,12 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
     }
     // entradas de unidades fora da lotação atual (ou de quem saiu) também aparecem
     for (const p of entradas ?? []) {
-      if (!vale(p.funcionario?.cargo)) continue;
+      const f = doCadastro.get(p.funcionario_id);
+      // quem foi tirado some; quem saiu (inativo) aparece pelo que já foi entregue
+      if (f ? !aparece(f) : verTirados) continue;
       let gr = g.get(p.funcionario_id);
       if (!gr) {
-        gr = { funcionario_id: p.funcionario_id, nome: p.funcionario_nome, cargo: p.funcionario?.cargo ?? '', vinculo: p.vinculo, linhas: [] };
+        gr = { funcionario_id: p.funcionario_id, nome: p.funcionario_nome, cargo: p.funcionario?.cargo ?? '', vinculo: p.vinculo, linhas: [], tirado: false };
         g.set(p.funcionario_id, gr);
       }
       linha(gr, p.unidade_id, p.unidade_nome ?? 'Sem unidade', p.carga_horaria ?? '');
@@ -134,11 +116,20 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
       .filter((gr) => gr.linhas.length > 0)
       .filter((gr) => !t || normalizar(`${gr.nome} ${gr.cargo} ${gr.linhas.map((l) => l.unidade).join(' ')}`).includes(t))
       .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [funcs, entradas, escolhidos, busca, carga]);
+  }, [funcs, entradas, busca, carga, verTirados]);
+
+  const fora = useMemo(() => (funcs ?? []).filter((f) => !participa(f)), [funcs]);
+  const tirados = (funcs ?? []).filter((f) => f.sem_produtividade).length;
+
+  async function marcar(id: string, dados: Partial<Pick<Func, 'sem_produtividade' | 'com_produtividade'>>) {
+    const { error } = await supabase.from('funcionarios').update(dados).eq('id', id);
+    if (error) return setErro(mensagemErro(error));
+    setFuncs((fs) => fs?.map((x) => (x.id === id ? { ...x, ...dados } : x)) ?? fs);
+  }
 
   const cargas = useMemo(() => [...new Set(grupos.flatMap((g) => g.linhas.map((l) => l.carga)).filter(Boolean))]
     .sort((a, b) => parseInt(a) - parseInt(b)), [grupos]);
-  const pag = usePaginacao(grupos, 30, `${ano}|${escolhidos.join(',')}|${busca}|${categoria}|${carga}`);
+  const pag = usePaginacao(grupos, 30, `${ano}|${busca}|${categoria}|${carga}|${verTirados}`);
   const totalLinhas = grupos.reduce((n, g) => n + g.linhas.length, 0);
   const cumpridas = grupos.reduce((n, g) => n + g.linhas.reduce((k, l) => k + MESES.filter((m) => porCelula.has(`${l.chave}|${m}`)).length, 0), 0);
 
@@ -162,6 +153,7 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
   }
 
   const carregando = !entradas || !funcs;
+  const doCadastroIds = new Set((funcs ?? []).map((f) => f.id));
   // quantos meses já deveriam ter chegado (ano atual: até o mês passado)
   const hoje = hojeISO();
   const esperado = ano < Number(hoje.slice(0, 4)) ? 12 : ano > Number(hoje.slice(0, 4)) ? 0 : Number(hoje.slice(5, 7)) - 1;
@@ -190,8 +182,14 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
         </select>
       </div>
       <div className="mt-3">
-        <SeletorCargos valor={escolhidos} onChange={setCargos} rotulo="Cargos na matriz (começa com os médicos; a escolha fica guardada)"
-          atalhos={[{ rotulo: 'Médicos', prefixo: 'MÉDIC' }, { rotulo: 'Enfermeiros', prefixo: 'ENFERMEIR' }]} />
+        <p className="text-xs text-tinta-suave">Na lista: todos os médicos (entram sozinhos) e quem foi incluído. Quem não entrega produtividade pode ser tirado.</p>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 print:hidden">
+        <IncluirProfissional fora={fora} onIncluir={(id) => marcar(id, { com_produtividade: true, sem_produtividade: false })} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={verTirados} onChange={(e) => setVerTirados(e.target.checked)} className="size-4 accent-[var(--acento)]" />
+          Ver quem foi tirado ({tirados})
+        </label>
       </div>
 
       {erro && <div className="mt-3"><Aviso>{erro}</Aviso></div>}
@@ -234,6 +232,12 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
                             <span className="mt-0.5 block text-[11px] text-tinta-suave">{[gr.cargo, gr.vinculo].filter(Boolean).join(' · ')}</span>
                             {gr.linhas.length > 1 && (
                               <span className="mt-1 inline-block rounded-full bg-acento-claro px-2 py-0.5 text-[10px] font-semibold text-acento">{gr.linhas.length} unidades</span>
+                            )}
+                            {doCadastroIds.has(gr.funcionario_id) && (
+                              <button type="button" onClick={() => marcar(gr.funcionario_id, { sem_produtividade: !gr.tirado })}
+                                className="mt-1 block text-[10px] text-tinta-suave underline hover:text-erro print:hidden">
+                                {gr.tirado ? 'Voltar para a produtividade' : 'Não tem produtividade (tirar)'}
+                              </button>
                             )}
                           </td>
                         )}

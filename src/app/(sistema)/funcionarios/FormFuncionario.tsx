@@ -21,6 +21,8 @@ type Dados = FichaDados & {
   obs: string; situacao: 'Ativo' | 'Inativo'; inativo_justificativa: string; exige_1doc: boolean; destino_1doc: string;
   /** 2º vínculo (ex.: médico Estatutário e FSPSS) */
   tem_vinculo_2: boolean; vinculo_2: string; forma_contratacao_2: string; matricula_2: string;
+  /** Entrega produtividade? null = automático (médicos entram, os demais não) */
+  produtividade: boolean | null;
 };
 type HorarioForm = { chave: number; dia_semana: string; frequencia: string; entrada: string; saida: string; data_referencia: string };
 type LotacaoForm = { chave: number; unidade_id: string; carga_horaria: string; data_inicio: string; horarios: HorarioForm[] };
@@ -32,8 +34,10 @@ type LotacaoExistente = {
 
 const VAZIO: Dados = {
   ...FICHA_VAZIA, obs: '', situacao: 'Ativo', inativo_justificativa: '', exige_1doc: false, destino_1doc: '',
-  tem_vinculo_2: false, vinculo_2: '', forma_contratacao_2: '', matricula_2: '',
+  tem_vinculo_2: false, vinculo_2: '', forma_contratacao_2: '', matricula_2: '', produtividade: null,
 };
+
+const ehMedico = (cargo: string | null | undefined) => normalizar(cargo).startsWith('medic');
 
 let seq = 0;
 const novaChave = () => ++seq;
@@ -48,6 +52,9 @@ function paraBanco(d: Dados) {
     vinculo_2: d.tem_vinculo_2 ? d.vinculo_2 || null : null,
     forma_contratacao_2: d.tem_vinculo_2 ? d.forma_contratacao_2 || null : null,
     matricula_2: d.tem_vinculo_2 ? d.matricula_2.trim() || null : null,
+    // produtividade: automático (null) não marca nada; marcado inclui; desmarcado tira
+    sem_produtividade: d.produtividade === false,
+    com_produtividade: d.produtividade === true,
   };
 }
 
@@ -94,6 +101,7 @@ export default function FormFuncionario({
           exige_1doc: !!data.exige_1doc, destino_1doc: data.destino_1doc ?? '',
           tem_vinculo_2: !!data.vinculo_2, vinculo_2: data.vinculo_2 ?? '',
           forma_contratacao_2: data.forma_contratacao_2 ?? '', matricula_2: data.matricula_2 ?? '',
+          produtividade: data.sem_produtividade ? false : data.com_produtividade ? true : null,
         });
         setExistentes((data.lotacoes as unknown as LotacaoExistente[]) ?? []);
         setInativoSalvo(data.situacao === 'Inativo');
@@ -280,6 +288,21 @@ export default function FormFuncionario({
                       </Selecao>
                     </Campo>
                   )}
+                  <div className="sm:col-span-6">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={dados.produtividade ?? ehMedico(dados.cargo)}
+                        onChange={(e) => set('produtividade', e.target.checked === ehMedico(dados.cargo) ? null : e.target.checked)}
+                        className="size-4 accent-[var(--acento)]" />
+                      Entrega produtividade
+                    </label>
+                    <p className="ml-6 mt-0.5 text-xs text-tinta-suave">
+                      {ehMedico(dados.cargo)
+                        ? (dados.produtividade === false
+                          ? 'Médico que não entrega produtividade: não aparece na Produtividade.'
+                          : 'Médicos entram automaticamente na Produtividade. Desmarque se este não entrega.')
+                        : 'Marque para aparecer na Produtividade (médicos entram sozinhos).'}
+                    </p>
+                  </div>
                 </div>
                 <Campo rotulo="Observações" className="mt-3">
                   <textarea rows={2} value={dados.obs} onChange={(e) => set('obs', e.target.value)} className={inputCls} />
