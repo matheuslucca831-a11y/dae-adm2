@@ -7,6 +7,7 @@ import { hojeISO, mensagemErro, normalizar } from '@/lib/formato';
 import { buscarTudo } from '@/lib/buscarTudo';
 import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, participa, type Produtividade } from '@/lib/produtividade';
 import IncluirProfissional from './IncluirProfissional';
+import BotaoTirar from './BotaoTirar';
 import { Paginacao, usePaginacao } from '@/components/Paginacao';
 import { Aviso, TabelaWrap, campoCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
@@ -227,18 +228,16 @@ export default function MatrizAnual({ versao, onAbrir }: { versao: number; onAbr
                     return (
                       <tr key={l.chave} className="hover:bg-papel/40">
                         {i === 0 && (
-                          <td rowSpan={gr.linhas.length} className="sticky left-0 z-10 border-b border-linha bg-white px-3 py-2 align-top">
-                            <span className="block text-[13px] font-semibold leading-tight">{gr.nome}</span>
+                          <td rowSpan={gr.linhas.length} className="group sticky left-0 z-10 border-b border-linha bg-white px-3 py-2 align-top">
+                            <span className="text-[13px] font-semibold leading-tight">{gr.nome}</span>
+                            {!gr.tirado && doCadastroIds.has(gr.funcionario_id) && (
+                              <BotaoTirar tirado={false} onClick={() => marcar(gr.funcionario_id, { sem_produtividade: true })} />
+                            )}
                             <span className="mt-0.5 block text-[11px] text-tinta-suave">{[gr.cargo, gr.vinculo].filter(Boolean).join(' · ')}</span>
                             {gr.linhas.length > 1 && (
                               <span className="mt-1 inline-block rounded-full bg-acento-claro px-2 py-0.5 text-[10px] font-semibold text-acento">{gr.linhas.length} unidades</span>
                             )}
-                            {doCadastroIds.has(gr.funcionario_id) && (
-                              <button type="button" onClick={() => marcar(gr.funcionario_id, { sem_produtividade: !gr.tirado })}
-                                className="mt-1 block text-[10px] text-tinta-suave underline hover:text-erro print:hidden">
-                                {gr.tirado ? 'Voltar para a produtividade' : 'Não tem produtividade (tirar)'}
-                              </button>
-                            )}
+                            {gr.tirado && <BotaoTirar tirado onClick={() => marcar(gr.funcionario_id, { sem_produtividade: false })} />}
                           </td>
                         )}
                         <td className={`${borda} px-3 py-2 text-[12px]`}>

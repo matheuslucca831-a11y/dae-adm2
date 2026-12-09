@@ -7,6 +7,7 @@ import { dataBR, mensagemErro, nomeCompetencia, normalizar } from '@/lib/formato
 import { buscarTudo } from '@/lib/buscarTudo';
 import { participa, type Produtividade } from '@/lib/produtividade';
 import IncluirProfissional from './IncluirProfissional';
+import BotaoTirar from './BotaoTirar';
 import { Aviso, TabelaWrap, campoCls, tdCls, thCls } from '@/components/ui';
 import type { OpcaoProfissional } from './FormProdutividade';
 
@@ -138,13 +139,11 @@ export default function QuemFalta({ competencia, entradas, onRegistrar }: {
               )}
               {linhas.map(({ f, entregas, faltam }) => (
                 <tr key={f.id} className="align-top hover:bg-papel/50">
-                  <td className={tdCls}>
+                  <td className={`${tdCls} group`}>
                     <span className="font-medium">{f.nome}</span>
+                    {!f.sem_produtividade && <BotaoTirar tirado={false} disabled={tirando === f.id} onClick={() => marcarSem(f, true)} />}
                     <span className="block text-xs text-tinta-suave">{[f.cargo, f.vinculo].filter(Boolean).join(' · ')}</span>
-                    <button type="button" disabled={tirando === f.id} onClick={() => marcarSem(f, !f.sem_produtividade)}
-                      className="mt-1 text-[11px] text-tinta-suave underline hover:text-erro disabled:opacity-50 print:hidden">
-                      {f.sem_produtividade ? 'Voltar para a produtividade' : 'Não tem produtividade (tirar da lista)'}
-                    </button>
+                    {f.sem_produtividade && <BotaoTirar tirado disabled={tirando === f.id} onClick={() => marcarSem(f, false)} />}
                   </td>
                   <td className={tdCls}>
                     {entregas.length === 0 && <span className="text-xs text-tinta-suave">Sem lotação ativa</span>}
