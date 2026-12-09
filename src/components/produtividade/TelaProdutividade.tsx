@@ -8,7 +8,8 @@ import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, rotuloCategoria, type P
 import { Selecao } from '@/components/CampoBusca';
 import { Paginacao, foraDaPagina, usePaginacao } from '@/components/Paginacao';
 import { Aviso, Botao, SeletorMes, TabelaWrap, campoCls, tdCls, thCls } from '@/components/ui';
-import FormProdutividade from './FormProdutividade';
+import FormProdutividade, { type OpcaoProfissional } from './FormProdutividade';
+import QuemFalta from './QuemFalta';
 
 export default function TelaProdutividade() {
   const supabase = useMemo(() => createClient(), []);
@@ -16,7 +17,9 @@ export default function TelaProdutividade() {
   const [lista, setLista] = useState<Produtividade[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
-  const [form, setForm] = useState<{ aberto: boolean; item: Produtividade | null }>({ aberto: false, item: null });
+  const [form, setForm] = useState<{ aberto: boolean; item: Produtividade | null; pre?: OpcaoProfissional; unidades?: string[] }>({ aberto: false, item: null });
+  const [aba, setAba] = useState<'entradas' | 'faltam'>('entradas');
+  const [salvandoAt, setSalvandoAt] = useState<string | null>(null);
   const [excluindo, setExcluindo] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [unidade, setUnidade] = useState('');
@@ -56,6 +59,19 @@ export default function TelaProdutividade() {
 
   const profissionais = porProfissional.size;
   const emMaisDeUma = [...porProfissional.values()].filter((n) => n > 1).length;
+  const totalAtendimentos = (lista ?? []).reduce((n, p) => n + (p.atendimentos ?? 0), 0);
+  const semAtendimentos = (lista ?? []).filter((p) => p.atendimentos === null).length;
+
+  // atendimentos preenchidos depois, direto na tabela
+  async function salvarAtendimentos(p: Produtividade, texto: string) {
+    const valor = texto.trim() === '' ? null : Number(texto);
+    if (valor === p.atendimentos || (valor !== null && !Number.isInteger(valor))) return;
+    setSalvandoAt(p.id);
+    const { error } = await supabase.from('produtividades').update({ atendimentos: valor }).eq('id', p.id);
+    setSalvandoAt(null);
+    if (error) return setErro(mensagemErro(error));
+    setLista((ls) => ls?.map((x) => (x.id === p.id ? { ...x, atendimentos: valor } : x)) ?? ls);
+  }
 
   async function excluir(p: Produtividade) {
     const { error } = await supabase.from('produtividades').delete().eq('id', p.id);
@@ -68,12 +84,21 @@ export default function TelaProdutividade() {
     <div>
       <h1 className="text-2xl font-bold">Produtividade</h1>
       <p className="mt-1 text-tinta-suave print:hidden">
-        Metas dos profissionais por mês. Quem atende em mais de uma unidade tem uma produtividade em cada unidade.
+        Primeiro registre a entrada (a produtividade chegou), depois os atendimentos. Quem atende em mais de uma unidade tem uma entrada para cada unidade.
       </p>
+      <div role="tablist" aria-label="Produtividade" className="mt-4 inline-flex rounded-md border border-linha bg-white p-1 print:hidden">
+        {([['entradas', 'Entradas do mês'], ['faltam', 'Quem falta']] as const).map(([v, r]) => (
+          <button key={v} role="tab" type="button" aria-selected={aba === v} onClick={() => setAba(v)}
+            className={`rounded px-3 py-1.5 text-sm font-semibold ${aba === v ? 'bg-acento text-white' : 'text-tinta-suave hover:text-tinta'}`}>
+            {r}
+          </button>
+        ))}
+      </div>
       <p className="mt-1 hidden text-sm print:block">Competência: {nomeCompetencia(competencia)}</p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2 print:hidden">
         <SeletorMes valor={competencia} onChange={setCompetencia} />
+        {aba === 'entradas' && <>
         <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar profissional ou cargo"
           aria-label="Buscar profissional" className={`${campoCls} min-w-44 flex-1`} />
         <Selecao value={unidade} onChange={(e) => setUnidade(e.target.value)} aria-label="Unidade" className={campoCls}>
@@ -84,18 +109,25 @@ export default function TelaProdutividade() {
           <option value="">Todas as categorias</option>
           {CATEGORIAS_PRODUTIVIDADE.map((c) => <option key={c}>{c}</option>)}
         </select>
+        </>}
         <Botao onClick={() => setForm({ aberto: true, item: null })}>
           <Plus className="size-4" aria-hidden /> Registrar produtividade
         </Botao>
-        <Botao variante="secundario" onClick={() => window.print()} disabled={!filtrada.length}>
+        <Botao variante="secundario" onClick={() => window.print()} disabled={aba === 'entradas' && !filtrada.length}>
           <Printer className="size-4" aria-hidden /> Imprimir
         </Botao>
       </div>
 
+      {aba === 'faltam' && lista && (
+        <QuemFalta competencia={competencia} entradas={lista}
+          onRegistrar={(f, unidades) => setForm({ aberto: true, item: null, pre: f, unidades })} />
+      )}
+      {aba === 'entradas' && <>
       {lista && lista.length > 0 && (
         <p className="mt-3 text-sm text-tinta-suave">
           {lista.length} produtividade{lista.length === 1 ? '' : 's'} de {profissionais} profissiona{profissionais === 1 ? 'l' : 'is'}
           {emMaisDeUma > 0 && <>; {emMaisDeUma} em mais de uma unidade</>}.
+          {' '}Atendimentos: {totalAtendimentos.toLocaleString('pt-BR')}{semAtendimentos > 0 && <> ({semAtendimentos} sem atendimentos preenchidos)</>}.
         </p>
       )}
       {erro && <div className="mt-4"><Aviso>{erro}</Aviso></div>}
@@ -110,6 +142,7 @@ export default function TelaProdutividade() {
                 <th className={thCls}>Unidade</th>
                 <th className={thCls}>Carga</th>
                 <th className={thCls}>Categoria</th>
+                <th className={thCls}>Atendimentos</th>
                 <th className={thCls}>Cumprida em</th>
                 <th className={thCls}>Recebido em</th>
                 <th className={thCls}>Observação</th>
@@ -117,9 +150,9 @@ export default function TelaProdutividade() {
               </tr>
             </thead>
             <tbody>
-              {!lista && <tr><td colSpan={9} className={`${tdCls} text-tinta-suave`}>Carregando…</td></tr>}
+              {!lista && <tr><td colSpan={10} className={`${tdCls} text-tinta-suave`}>Carregando…</td></tr>}
               {lista && filtrada.length === 0 && (
-                <tr><td colSpan={9} className={`${tdCls} text-tinta-suave`}>
+                <tr><td colSpan={10} className={`${tdCls} text-tinta-suave`}>
                   {lista.length === 0 ? `Nenhuma produtividade registrada em ${nomeCompetencia(competencia)}.` : 'Nada com esses filtros.'}
                 </td></tr>
               )}
@@ -142,6 +175,15 @@ export default function TelaProdutividade() {
                     <td className={tdCls}>{p.unidade_nome ?? <span className="text-tinta-suave">Sem unidade</span>}</td>
                     <td className={`${tdCls} whitespace-nowrap`}>{p.carga_horaria}</td>
                     <td className={tdCls}>{rotuloCategoria(p)}</td>
+                    <td className={tdCls}>
+                      <input key={`${p.id}-${p.atendimentos ?? ''}`} defaultValue={p.atendimentos ?? ''} inputMode="numeric"
+                        aria-label={`Atendimentos de ${p.funcionario_nome} em ${p.unidade_nome ?? 'sem unidade'}`}
+                        placeholder="preencher" disabled={salvandoAt === p.id}
+                        onChange={(e) => { e.target.value = e.target.value.replace(/\D/g, ''); }}
+                        onBlur={(e) => salvarAtendimentos(p, e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                        className={`${campoCls} w-24 py-1.5 print:border-0 print:p-0`} />
+                    </td>
                     <td className={`${tdCls} whitespace-nowrap`}>{dataBR(p.data_cumprimento)}</td>
                     <td className={`${tdCls} whitespace-nowrap`}>{dataBR(p.data_registro)}</td>
                     <td className={`${tdCls} max-w-64`}>{p.observacao}</td>
@@ -166,11 +208,14 @@ export default function TelaProdutividade() {
         </TabelaWrap>
         <Paginacao p={pag} rotulo="produtividades" />
       </div>
+      </>}
 
       {form.aberto && (
         <FormProdutividade
           competencia={competencia}
           item={form.item}
+          preFuncionario={form.pre}
+          preUnidades={form.unidades}
           onFechar={() => setForm({ aberto: false, item: null })}
           onSalvo={() => { setForm({ aberto: false, item: null }); setVersao((v) => v + 1); }}
         />

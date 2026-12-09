@@ -8,28 +8,32 @@ import { CAMPOS_PRODUTIVIDADE, CATEGORIAS_PRODUTIVIDADE, rotuloCategoria, type P
 import CampoBusca, { Selecao } from '@/components/CampoBusca';
 import { Aviso, Botao, Campo, campoCls, inputCls } from '@/components/ui';
 
-type Opcao = {
+export type OpcaoProfissional = {
   id: string; nome: string; matricula: string | null; cargo: string | null;
   vinculo: string | null; vinculo_2: string | null; carga_horaria_semanal: number | null;
   lotacoes: { situacao: string; unidade_id: string; carga_horaria: number | null }[];
 };
+type Opcao = OpcaoProfissional;
 type Unidade = { id: string; nome: string };
 /** Uma linha por unidade onde o profissional atende */
-type Linha = { chave: number; unidade_id: string; carga_horaria: string; data_cumprimento: string; observacao: string };
+type Linha = { chave: number; unidade_id: string; carga_horaria: string; data_cumprimento: string; observacao: string; atendimentos: string };
 
 let seq = 0;
 const novaLinha = (unidade_id = '', carga = ''): Linha =>
-  ({ chave: ++seq, unidade_id, carga_horaria: carga, data_cumprimento: '', observacao: '' });
+  ({ chave: ++seq, unidade_id, carga_horaria: carga, data_cumprimento: '', observacao: '', atendimentos: '' });
 
 /**
  * Registrar produtividade. Quem atende em mais de uma unidade ganha uma linha por unidade
  * (já vêm as lotações ativas do cadastro), e cada linha vira uma produtividade.
  */
 export default function FormProdutividade({
-  competencia, item, onFechar, onSalvo,
+  competencia, item, preFuncionario, preUnidades, onFechar, onSalvo,
 }: {
   competencia: string;
   item: Produtividade | null;
+  /** Vindo de "Quem falta": já abre com o profissional e só as unidades que faltam */
+  preFuncionario?: OpcaoProfissional;
+  preUnidades?: string[];
   onFechar: () => void;
   onSalvo: () => void;
 }) {
@@ -48,7 +52,7 @@ export default function FormProdutividade({
     vinculo: item?.vinculo ?? '',
   });
   const [linhas, setLinhas] = useState<Linha[]>(() => item
-    ? [{ chave: ++seq, unidade_id: item.unidade_id ?? '', carga_horaria: item.carga_horaria ?? '', data_cumprimento: item.data_cumprimento ?? '', observacao: item.observacao ?? '' }]
+    ? [{ chave: ++seq, unidade_id: item.unidade_id ?? '', carga_horaria: item.carga_horaria ?? '', data_cumprimento: item.data_cumprimento ?? '', observacao: item.observacao ?? '', atendimentos: item.atendimentos?.toString() ?? '' }]
     : [novaLinha()]);
   const [jaLancadas, setJaLancadas] = useState<Produtividade[]>([]);
   const [confirmarRepetida, setConfirmarRepetida] = useState(false);
@@ -106,13 +110,20 @@ export default function FormProdutividade({
   }, [supabase, chaveJa, item]);
   const ja = chaveJa ? jaLancadas : [];
 
-  function escolher(o: Opcao) {
+  // Aberto a partir de "Quem falta"
+  useEffect(() => {
+    if (!preFuncionario || item) return;
+    escolher(preFuncionario, preUnidades);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function escolher(o: Opcao, soUnidades?: string[]) {
     setEscolhido(o);
     setBusca(o.nome);
     setListaAberta(false);
     setF((x) => ({ ...x, funcionario_id: o.id, vinculo: o.vinculo ?? '' }));
     // uma linha por unidade onde está lotado (ativo)
-    const lot = o.lotacoes.filter((x) => x.situacao === 'Ativa');
+    const lot = o.lotacoes.filter((x) => x.situacao === 'Ativa' && (!soUnidades || soUnidades.includes(x.unidade_id)));
     setLinhas(lot.length
       ? lot.map((x) => novaLinha(x.unidade_id, x.carga_horaria ? `${x.carga_horaria}h` : ''))
       : [novaLinha('', o.carga_horaria_semanal ? `${o.carga_horaria_semanal}h` : '')]);
@@ -138,6 +149,7 @@ export default function FormProdutividade({
     if (linhas.some((x) => !x.unidade_id)) return setErro('Escolha a unidade em todas as linhas (ou tire a linha vazia).');
     const unicas = new Set(linhas.map((x) => x.unidade_id));
     if (unicas.size < linhas.length) return setErro('A mesma unidade aparece duas vezes. Deixe uma linha por unidade.');
+    if (linhas.some((x) => x.atendimentos.trim() !== '' && !/^\d+$/.test(x.atendimentos.trim()))) return setErro('Atendimentos: só números inteiros.');
     if (repetidas.length > 0 && !confirmarRepetida) {
       setConfirmarRepetida(true);
       return setErro(`Já tem ${f.categoria === 'Outros' ? 'esse registro' : 'meta'} de ${nomeCompetencia(`${f.competencia}-01`)} em ${repetidas.map((x) => nomeUnidade(x.unidade_id)).join(', ')}. Clique de novo para registrar mesmo assim.`);
@@ -158,6 +170,7 @@ export default function FormProdutividade({
       carga_horaria: x.carga_horaria.trim() || null,
       data_cumprimento: x.data_cumprimento || null,
       observacao: x.observacao.trim() || null,
+      atendimentos: x.atendimentos.trim() === '' ? null : Number(x.atendimentos),
     }));
     const { error } = item
       ? await supabase.from('produtividades').update(dados[0]).eq('id', item.id)
@@ -257,7 +270,7 @@ export default function FormProdutividade({
             </legend>
             <div className="space-y-2">
               {linhas.map((x, i) => (
-                <div key={x.chave} className="grid gap-2 rounded-md border border-linha bg-papel/60 p-2.5 sm:grid-cols-[1fr_6rem_9.5rem_auto]">
+                <div key={x.chave} className="grid gap-2 rounded-md border border-linha bg-papel/60 p-2.5 sm:grid-cols-[1fr_5.5rem_9.5rem_6.5rem_auto]">
                   <div>
                     <span className="mb-1 block text-[11px] font-semibold text-slate-gray">Unidade</span>
                     <CampoBusca valor={x.unidade_id} ariaLabel={`Unidade ${i + 1}`}
@@ -275,6 +288,11 @@ export default function FormProdutividade({
                     <input type="date" value={x.data_cumprimento} onChange={(e) => mudarLinha(x.chave, 'data_cumprimento', e.target.value)}
                       aria-label={`Meta cumprida em (unidade ${i + 1})`} className={`${campoCls} w-full`} />
                   </label>
+                  <label>
+                    <span className="mb-1 block text-[11px] font-semibold text-slate-gray">Atendimentos</span>
+                    <input inputMode="numeric" value={x.atendimentos} onChange={(e) => mudarLinha(x.chave, 'atendimentos', e.target.value.replace(/\D/g, ''))}
+                      aria-label={`Atendimentos (unidade ${i + 1})`} placeholder="depois" className={`${campoCls} w-full`} />
+                  </label>
                   {!item && linhas.length > 1 ? (
                     <button type="button" onClick={() => setLinhas((ls) => ls.filter((y) => y.chave !== x.chave))}
                       aria-label={`Tirar a linha ${i + 1}`} className="self-end justify-self-start rounded p-2.5 text-tinta-suave hover:bg-white hover:text-erro">
@@ -282,7 +300,7 @@ export default function FormProdutividade({
                     </button>
                   ) : <span className="hidden sm:block" />}
                   <input value={x.observacao} onChange={(e) => mudarLinha(x.chave, 'observacao', e.target.value)}
-                    aria-label={`Observação (unidade ${i + 1})`} placeholder="Observação" className={`${campoCls} sm:col-span-4`} />
+                    aria-label={`Observação (unidade ${i + 1})`} placeholder="Observação" className={`${campoCls} sm:col-span-5`} />
                 </div>
               ))}
             </div>
