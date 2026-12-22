@@ -1,11 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { AlertTriangle, FileDown, Lock, LockOpen } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { competenciaAtual, dataBR, deslocarCompetencia, mensagemErro } from '@/lib/formato';
 import {
-  MESES, STATUS_ENVIO, calcularFicha, primeiroDia, type Envio, type UnidadeProducao, type Valor,
+  BLOCOS, MESES, ORDEM_BLOCOS, STATUS_ENVIO, type Envio, type UnidadeProducao,
 } from '@/lib/producao';
 import { Aviso, Botao, SeletorMes, TabelaWrap, tdCls, thCls } from '@/components/ui';
 import { useCadastros, useCompetencia } from './dados';
@@ -30,7 +30,8 @@ export default function TelaFechamento() {
   const [gerando, setGerando] = useState(false);
 
   const envioDe = (u: UnidadeProducao) => envios?.find((e) => e.unidade_producao_id === u.id) ?? null;
-  const unidades = cad?.unidades ?? [];
+  const unidades = useMemo(() => [...(cad?.unidades ?? [])].sort((a, b) =>
+    ORDEM_BLOCOS.indexOf(a.bloco_relatorio) - ORDEM_BLOCOS.indexOf(b.bloco_relatorio) || a.ordem_relatorio - b.ordem_relatorio), [cad]);
   const contagem = useMemo(() => {
     const c = { aprovado: 0, rascunho: 0, sem: 0, enviado: 0, devolvido: 0 };
     for (const u of unidades) c[envioDe(u)?.status ?? 'sem']++;
@@ -54,29 +55,10 @@ export default function TelaFechamento() {
     if (!cad || !comp || !envios) return;
     setGerando(true);
     try {
-      const caps = unidades.filter((u) => u.bloco_relatorio === 'CAPS');
-      const ids = caps.map((u) => envioDe(u)?.id).filter((x): x is number => !!x);
-      const { data, error } = ids.length
-        ? await supabase.from('producao_valores').select('*').in('envio_id', ids)
-        : { data: [], error: null };
-      if (error) throw new Error(mensagemErro(error));
-      const valores = ((data as Valor[]) ?? []).map((v) => ({ ...v, real_indiv: v.real_indiv === null ? null : Number(v.real_indiv), real_grupo: v.real_grupo === null ? null : Number(v.real_grupo) }));
-      const comp1 = primeiroDia(ano, mes);
-      const parcial: string[] = [];
-      const fichas = caps.map((u) => {
-        const e = envioDe(u);
-        const modelo = cad.modelos.find((m) => m.id === u.modelo_id)!;
-        const ficha = calcularFicha({
-          modelo, unidadeId: u.id, competencia: comp1,
-          indicadores: cad.indicadores.filter((i) => i.modelo_id === u.modelo_id), metas: cad.metas,
-          valores: e ? valores.filter((v) => v.envio_id === e.id) : [],
-        });
-        if (!e) parcial.push(`${u.nome} sem lançamento`);
-        else if (e.status !== 'aprovado') parcial.push(`${u.nome} não conferido`);
-        return { unidade: u.nome, ficha, analise: e?.analise_critica ?? null, conferida: e?.status === 'aprovado' };
-      });
+      const { montarDadosWord } = await import('./dadosWord');
       const { gerarWordPresidencia } = await import('@/lib/wordPresidencia');
-      const { blob, nome } = await gerarWordPresidencia({ ano, mes, caps: fichas, parcial });
+      const dados = await montarDadosWord(supabase, cad, ano, mes, envios);
+      const { blob, nome } = await gerarWordPresidencia(dados);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -161,12 +143,17 @@ export default function TelaFechamento() {
                   {cad && envios && unidades.length === 0 && (
                     <tr><td colSpan={5} className={`${tdCls} text-tinta-suave`}>Nenhuma unidade de produção cadastrada.</td></tr>
                   )}
-                  {cad && envios && unidades.map((u) => {
+                  {cad && envios && unidades.map((u, i) => {
                     const e = envioDe(u);
                     const s = STATUS_ENVIO[e?.status ?? 'sem'];
+                    const novoBloco = i === 0 || unidades[i - 1].bloco_relatorio !== u.bloco_relatorio;
                     return (
-                      <tr key={u.id} className="hover:bg-papel/50">
-                        <td className={tdCls}><span className="font-medium">{u.nome}</span><span className="block text-xs text-tinta-suave">{u.bloco_relatorio}</span></td>
+                      <Fragment key={u.id}>
+                      {novoBloco && (
+                        <tr><td colSpan={5} className="bg-papel px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-gray">{BLOCOS[u.bloco_relatorio] ?? u.bloco_relatorio}</td></tr>
+                      )}
+                      <tr className="hover:bg-papel/50">
+                        <td className={tdCls}><span className="font-medium">{u.nome}</span></td>
                         <td className={tdCls}>
                           <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${s.cor}`}>
                             <IconeStatus status={e?.status ?? 'sem'} /> {s.rotulo}
@@ -183,6 +170,7 @@ export default function TelaFechamento() {
                           </Botao>
                         </td>
                       </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -202,7 +190,7 @@ export default function TelaFechamento() {
 
           {acao === 'word' && comp && (
             <div className="mt-3 rounded-lg border border-linha bg-white p-4 text-sm">
-              <p className="font-semibold">Word da Presidência — {MESES[mes - 1]} de {ano} (por enquanto, só o bloco CAPS)</p>
+              <p className="font-semibold">Word da Presidência — {MESES[mes - 1]} de {ano}</p>
               {naoConferidas.length > 0
                 ? <p className="mt-1 text-[#8a5a00]">Pendências: {naoConferidas.map((u) => `${u.nome} (${STATUS_ENVIO[envioDe(u)?.status ?? 'sem'].rotulo.toLowerCase()})`).join(', ')}. O Word sai marcado como <b>parcial</b>.</p>
                 : <p className="mt-1">Todas as unidades conferidas.</p>}

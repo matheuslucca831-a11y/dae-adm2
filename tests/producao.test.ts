@@ -1,7 +1,7 @@
 // Testes do cálculo único do fechamento (rodar: npx tsx tests/producao.test.ts)
 import assert from 'node:assert/strict';
 import {
-  calcularFicha, formatarPercentual, percentual, rotuloQuadrimestre, totalQuadrimestre,
+  calcularFicha, formatarPercentual, pactuadoTexto, percentual, rotuloQuadrimestre, totalQuadrimestre,
   type Indicador, type Meta, type Valor,
 } from '../src/lib/producao';
 
@@ -83,6 +83,17 @@ teste('extras (Café/Almoço) não entram no total', () => {
   const f = calcularFicha({ modelo, unidadeId: 1, competencia: '2026-11-01', indicadores: [ind(1, 'Psicologia'), ind(2, 'Café da manhã', true)], metas: [meta(1, 1, 100)], valores: [val(1, 50), val(2, 300)] });
   assert.equal(f.total.realizado.indiv, 50);
   assert.equal(f.extras[0].realizado.indiv, 300);
+});
+
+teste('Nutrição AB: meta 160 (indiv.) + texto "2 OU 4" no grupo', () => {
+  const f = calcularFicha({ modelo, unidadeId: 1, competencia: '2026-11-01', indicadores: [ind(1, 'Nutrição')], metas: [meta(1, 1, 160, null, '2 OU 4')], valores: [val(1, 80, 3)] });
+  const l = f.linhas[0];
+  assert.equal(l.pactuado.indiv, 160);
+  assert.equal(l.percentual.indiv, 50);
+  assert.equal(l.percentual.grupo, null);
+  assert.equal(pactuadoTexto(l, 'indiv'), '160');
+  assert.equal(pactuadoTexto(l, 'grupo'), '2 OU 4');
+  assert.equal(f.total.pactuado.indiv, 160);
 });
 
 console.log(`\n${n} testes passaram`);

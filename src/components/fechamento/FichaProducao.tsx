@@ -5,7 +5,8 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, LockOpen } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { dataBR, mensagemErro } from '@/lib/formato';
 import {
-  MESES, MOTIVOS_SEM_PRODUCAO, STATUS_ENVIO, alertas, calcularFicha, formatarNumero, formatarPercentual, primeiroDia,
+  MESES, MOTIVOS_SEM_PRODUCAO, STATUS_ENVIO, alertas, calcularFicha, colunasDo, formatarNumero, formatarPercentual, pactuadoTexto,
+  primeiroDia, rotuloColuna, type Col,
   type Absenteismo, type Competencia, type Envio, type FichaCalculada, type LinhaCalculada, type MotivoSemProducao,
   type UnidadeProducao, type Valor,
 } from '@/lib/producao';
@@ -13,7 +14,6 @@ import { Aviso, Botao, TabelaWrap } from '@/components/ui';
 import { CAMPOS_ENVIO, type Cadastros } from './dados';
 import IconeStatus from './IconeStatus';
 
-type Col = 'indiv' | 'grupo';
 
 /**
  * Ficha de produção de uma unidade num mês. Cada número salva ao sair do campo.
@@ -30,7 +30,13 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
 }) {
   const supabase = useMemo(() => createClient(), []);
   const modelo = cad.modelos.find((m) => m.id === unidade.modelo_id)!;
-  const cols: Col[] = [modelo.tem_indiv && 'indiv', modelo.tem_grupo && 'grupo'].filter(Boolean) as Col[];
+  const cols: Col[] = colunasDo(modelo);
+  const sozinha = cols.length === 1;
+  const temMeta = modelo.tem_meta;
+  const dec = modelo.decimal;
+  const ehCaps = modelo.codigo === 'CAPS';
+  // grupos de colunas: Pactuado, Realizado, %, Mês anterior (sem meta: só Realizado e Mês anterior)
+  const grupos = temMeta ? ['Pactuado', 'Realizado', '%', 'Mês anterior'] : ['Realizado', 'Mês anterior'];
   const competencia = primeiroDia(comp.ano, comp.mes);
   const anterior = comp.mes === 1 ? primeiroDia(comp.ano - 1, 12) : primeiroDia(comp.ano, comp.mes - 1);
 
@@ -176,42 +182,50 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
             </span>
           </div>
 
+          {ficha.linhas.length === 0 && ficha.extras.length === 0 && (
+            <p className="mt-3 rounded-lg border border-linha bg-white p-3 text-sm">Esta unidade entra no relatório só com a análise crítica.</p>
+          )}
+          {ficha.linhas.length > 0 && <>
           <p className="mt-3 text-xs text-tinta-suave print:hidden">
-            Digite o realizado e saia do campo para salvar. Vazio é diferente de zero: se não houve profissional, escolha o motivo em “Sem produção”.
+            {dec ? 'Aceita número com vírgula (ex.: 12,5). ' : ''}{!temMeta ? 'Esta ficha não tem meta: só o realizado do mês. ' : ''}Digite o realizado e saia do campo para salvar. Vazio é diferente de zero: se não houve profissional, escolha o motivo em “Sem produção”.
           </p>
           <div className="mt-2">
             <TabelaWrap>
               <table className="w-full border-collapse text-sm">
                 <thead>
                   <tr className="bg-papel text-xs text-slate-gray">
-                    <th rowSpan={2} className="border border-linha px-3 py-2 text-left">Indicador</th>
-                    <th colSpan={cols.length} className="border border-linha px-2 py-1.5">Pactuado</th>
-                    <th colSpan={cols.length} className="border border-linha px-2 py-1.5">Realizado</th>
-                    <th colSpan={cols.length} className="border border-linha px-2 py-1.5">%</th>
-                    <th colSpan={cols.length} className="border border-linha px-2 py-1.5 text-tinta-suave">Mês anterior</th>
-                    <th rowSpan={2} className="border border-linha px-2 py-1.5">Sem produção</th>
+                    <th rowSpan={sozinha ? 1 : 2} className="border border-linha px-3 py-2 text-left">Indicador</th>
+                    {grupos.map((g) => (
+                      <th key={g} colSpan={cols.length} className={`border border-linha px-2 py-1.5 ${g === 'Mês anterior' ? 'text-tinta-suave' : ''}`}>{g}</th>
+                    ))}
+                    <th rowSpan={sozinha ? 1 : 2} className="border border-linha px-2 py-1.5">Sem produção</th>
                   </tr>
-                  <tr className="bg-papel text-[11px] text-slate-gray">
-                    {[0, 1, 2, 3].map((g) => cols.map((c) => <th key={`${g}${c}`} className="border border-linha px-2 py-1">{c === 'indiv' ? 'Indiv.' : 'Grupo'}</th>))}
-                  </tr>
+                  {!sozinha && (
+                    <tr className="bg-papel text-[11px] text-slate-gray">
+                      {grupos.map((g) => cols.map((c) => <th key={`${g}${c}`} className="border border-linha px-2 py-1">{rotuloColuna(c, false)}</th>))}
+                    </tr>
+                  )}
                 </thead>
                 <tbody>
-                  {carregando && <tr><td colSpan={2 + cols.length * 4} className="px-3 py-3 text-tinta-suave">Carregando…</td></tr>}
-                  {!carregando && ficha.linhas.map((l) => (
-                    <LinhaFicha key={l.indicador.id} l={l} cols={cols} editavel={editavel} salvando={salvando === `${l.indicador.id}`}
+                  {carregando && <tr><td colSpan={2 + cols.length * grupos.length} className="px-3 py-3 text-tinta-suave">Carregando…</td></tr>}
+                  {!carregando && ficha.linhas.map((l, i) => (
+                    <LinhaFicha key={l.indicador.id} l={l} cols={cols} temMeta={temMeta} decimal={dec}
+                      secao={l.indicador.secao && l.indicador.secao !== ficha.linhas[i - 1]?.indicador.secao ? l.indicador.secao : null}
+                      larguraSecao={2 + cols.length * grupos.length}
+                      editavel={editavel} salvando={salvando === `${l.indicador.id}`}
                       anterior={fichaAnt.linhas.find((x) => x.indicador.id === l.indicador.id) ?? null}
                       valor={valores.find((v) => v.indicador_id === l.indicador.id) ?? null}
                       onSalvar={(m) => salvarValor(l.indicador.id, m)} />
                   ))}
                 </tbody>
-                {!carregando && (
+                {!carregando && temMeta && ficha.linhas.length > 0 && (
                   <tfoot className="font-bold">
                     <tr className="bg-[#eef3fb]">
                       <td className="border border-linha px-3 py-2">Total</td>
-                      {cols.map((c) => <td key={`p${c}`} className="border border-linha px-2 text-center">{formatarNumero(ficha.total.pactuado[c])}</td>)}
-                      {cols.map((c) => <td key={`r${c}`} className="border border-linha px-2 text-center">{formatarNumero(ficha.total.realizado[c])}</td>)}
+                      {cols.map((c) => <td key={`p${c}`} className="border border-linha px-2 text-center">{formatarNumero(ficha.total.pactuado[c], dec)}</td>)}
+                      {cols.map((c) => <td key={`r${c}`} className="border border-linha px-2 text-center">{formatarNumero(ficha.total.realizado[c], dec)}</td>)}
                       {cols.map((c) => <td key={`x${c}`} className="border border-linha px-2 text-center">{formatarPercentual(ficha.total.percentual[c])}</td>)}
-                      {cols.map((c) => <td key={`a${c}`} className="border border-linha px-2 text-center font-normal text-tinta-suave">{formatarNumero(fichaAnt.total.realizado[c])}</td>)}
+                      {cols.map((c) => <td key={`a${c}`} className="border border-linha px-2 text-center font-normal text-tinta-suave">{formatarNumero(fichaAnt.total.realizado[c], dec)}</td>)}
                       <td className="border border-linha" />
                     </tr>
                   </tfoot>
@@ -219,6 +233,7 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
               </table>
             </TabelaWrap>
           </div>
+          </>}
 
           {ficha.extras.length > 0 && (
             <div className="mt-4">
@@ -232,7 +247,7 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
                     </span>
                     <span className="block rounded-md border border-linha bg-white">
                       <CampoNumero valor={l.realizado.indiv} disabled={!editavel} rotulo={l.indicador.nome}
-                        onSalvar={(n) => salvarValor(l.indicador.id, { real_indiv: n })} largura="w-full" />
+                        onSalvar={(n) => salvarValor(l.indicador.id, { real_indiv: n })} largura="w-full" decimal={dec} />
                     </span>
                   </label>
                 ))}
@@ -240,13 +255,13 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
             </div>
           )}
 
-          <details className="mt-4 rounded-lg border border-linha bg-white p-3">
+          {ehCaps && ficha.linhas.length > 0 && <details className="mt-4 rounded-lg border border-linha bg-white p-3">
             <summary className="cursor-pointer text-sm font-bold">Absenteísmo (faltas por indicador)</summary>
             <table className="mt-2 border-collapse text-sm">
               <thead>
                 <tr className="bg-papel text-xs text-slate-gray">
                   <th className="border border-linha px-3 py-1.5 text-left">Indicador</th>
-                  {cols.map((c) => <th key={c} className="border border-linha px-2 py-1.5">Faltas {c === 'indiv' ? 'Indiv.' : 'Grupo'}</th>)}
+                  {cols.filter((c) => c !== 'vd').map((c) => <th key={c} className="border border-linha px-2 py-1.5">Faltas {rotuloColuna(c, false)}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -255,7 +270,7 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
                   return (
                     <tr key={l.indicador.id}>
                       <td className="border border-linha px-3 py-1">{l.indicador.nome}</td>
-                      {cols.map((c) => (
+                      {cols.filter((c) => c !== 'vd').map((c) => (
                         <td key={c} className="border border-linha p-0">
                           <CampoNumero valor={c === 'indiv' ? a?.faltas_indiv ?? null : a?.faltas_grupo ?? null} disabled={!editavel}
                             rotulo={`Faltas ${c} em ${l.indicador.nome}`}
@@ -267,7 +282,7 @@ export default function FichaProducao({ cad, unidade, comp, envio: envioInicial,
                 })}
               </tbody>
             </table>
-          </details>
+          </details>}
 
           <label className="mt-4 block">
             <span className="mb-1 block text-sm font-bold">Análise crítica <span className="font-normal text-tinta-suave">(obrigatória para conferir)</span></span>
@@ -309,50 +324,59 @@ const numeros = (v: Valor): Valor => ({
   real_vd: v.real_vd === null ? null : Number(v.real_vd),
 });
 
-function CampoNumero({ valor, onSalvar, disabled, rotulo, largura = 'w-20' }: {
-  valor: number | null; onSalvar: (n: number | null) => void; disabled?: boolean; rotulo: string; largura?: string;
+function CampoNumero({ valor, onSalvar, disabled, rotulo, largura = 'w-20', decimal = false }: {
+  valor: number | null; onSalvar: (n: number | null) => void; disabled?: boolean; rotulo: string; largura?: string; decimal?: boolean;
 }) {
   return (
-    <input key={valor ?? 'vazio'} defaultValue={valor ?? ''} inputMode="numeric" disabled={disabled} aria-label={rotulo}
-      onChange={(e) => { e.target.value = e.target.value.replace(/\D/g, ''); }}
+    <input key={valor ?? 'vazio'} defaultValue={valor === null ? '' : decimal ? String(valor).replace('.', ',') : valor}
+      inputMode={decimal ? 'decimal' : 'numeric'} disabled={disabled} aria-label={rotulo}
+      onChange={(e) => {
+        e.target.value = decimal ? e.target.value.replace(/[^\d,]/g, '').replace(/(,.*?),/g, '$1') : e.target.value.replace(/\D/g, '');
+      }}
       onBlur={(e) => {
-        const t = e.target.value.trim();
-        const n = t === '' ? null : Number(t);
-        if (n !== valor) onSalvar(n);
+        const t = e.target.value.trim().replace(',', '.');
+        const n = t === '' || t === '.' ? null : Number(t);
+        if (n !== valor && (n === null || Number.isFinite(n))) onSalvar(n);
       }}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       className={`${largura} h-8 bg-transparent px-2 text-center font-semibold outline-none focus:bg-acento-claro disabled:text-tinta`} />
   );
 }
 
-function LinhaFicha({ l, cols, editavel, salvando, anterior, valor, onSalvar }: {
-  l: LinhaCalculada; cols: Col[]; editavel: boolean; salvando: boolean;
+function LinhaFicha({ l, cols, temMeta, decimal, secao, larguraSecao, editavel, salvando, anterior, valor, onSalvar }: {
+  l: LinhaCalculada; cols: Col[]; temMeta: boolean; decimal: boolean; secao: string | null; larguraSecao: number;
+  editavel: boolean; salvando: boolean;
   anterior: LinhaCalculada | null; valor: Valor | null; onSalvar: (m: Partial<Valor>) => void;
 }) {
   const motivo = valor?.sem_producao_motivo ?? '';
+  const campo = (c: Col): Partial<Valor> => (c === 'indiv' ? { real_indiv: null } : c === 'grupo' ? { real_grupo: null } : { real_vd: null });
   return (
+    <>
+    {secao && (
+      <tr><td colSpan={larguraSecao} className="border border-linha bg-papel px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-gray">{secao}</td></tr>
+    )}
     <tr className={l.vazia ? 'bg-[#fffaf0]' : ''}>
       <td className="border border-linha px-3 py-1.5">
         {l.indicador.nome}
         {salvando && <span className="ml-2 text-[11px] text-tinta-suave">salvando…</span>}
       </td>
-      {l.metaTexto
-        ? <td colSpan={cols.length} className="border border-linha px-2 text-center text-xs">{l.metaTexto}</td>
-        : cols.map((c) => <td key={c} className="border border-linha px-2 text-center text-tinta-suave">{formatarNumero(l.pactuado[c]) || '—'}</td>)}
+      {temMeta && cols.map((c) => (
+        <td key={c} className={`border border-linha px-2 text-center ${l.pactuado[c] === null && l.metaTexto ? 'text-xs' : 'text-tinta-suave'}`}>{pactuadoTexto(l, c, decimal)}</td>
+      ))}
       {l.semProducao ? (
-        <td colSpan={cols.length * 2} className="border border-linha px-2 text-center text-xs font-semibold text-[#8a5a00]">VIDE JUSTIFICATIVA</td>
+        <td colSpan={cols.length * (temMeta ? 2 : 1)} className="border border-linha px-2 text-center text-xs font-semibold text-[#8a5a00]">VIDE JUSTIFICATIVA</td>
       ) : (
         <>
           {cols.map((c) => (
             <td key={c} className="border border-linha bg-white p-0">
-              <CampoNumero valor={l.realizado[c]} disabled={!editavel} rotulo={`${l.indicador.nome}, realizado ${c}`}
-                onSalvar={(n) => onSalvar(c === 'indiv' ? { real_indiv: n } : { real_grupo: n })} />
+              <CampoNumero valor={l.realizado[c]} disabled={!editavel} rotulo={`${l.indicador.nome}, realizado ${c}`} decimal={decimal}
+                largura="w-full min-w-16" onSalvar={(n) => onSalvar({ ...campo(c), [`real_${c}`]: n })} />
             </td>
           ))}
-          {cols.map((c) => <td key={`p${c}`} className="border border-linha px-2 text-center">{formatarPercentual(l.percentual[c])}</td>)}
+          {temMeta && cols.map((c) => <td key={`p${c}`} className="border border-linha px-2 text-center">{formatarPercentual(l.percentual[c])}</td>)}
         </>
       )}
-      {cols.map((c) => <td key={`a${c}`} className="border border-linha px-2 text-center text-tinta-suave">{anterior?.semProducao ? 'just.' : formatarNumero(anterior?.realizado[c])}</td>)}
+      {cols.map((c) => <td key={`a${c}`} className="border border-linha px-2 text-center text-tinta-suave">{anterior?.semProducao ? 'just.' : formatarNumero(anterior?.realizado[c], decimal)}</td>)}
       <td className="border border-linha px-1 py-1">
         <select value={motivo} disabled={!editavel} aria-label={`Sem produção em ${l.indicador.nome}`}
           onChange={(e) => onSalvar({ sem_producao_motivo: (e.target.value || null) as MotivoSemProducao | null, sem_producao_texto: e.target.value === 'outros' ? valor?.sem_producao_texto ?? '' : null })}
@@ -367,6 +391,7 @@ function LinhaFicha({ l, cols, editavel, salvando, anterior, valor, onSalvar }: 
         )}
       </td>
     </tr>
+    </>
   );
 }
 

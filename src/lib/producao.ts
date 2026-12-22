@@ -53,6 +53,25 @@ export const rotuloMotivo = (v: Pick<Valor, 'sem_producao_motivo' | 'sem_produca
     ? v.sem_producao_texto ?? 'Outros'
     : MOTIVOS_SEM_PRODUCAO.find((m) => m.valor === v.sem_producao_motivo)?.rotulo ?? '';
 
+export type Col = 'indiv' | 'grupo' | 'vd';
+/** Colunas de realizado do modelo */
+export const colunasDo = (m: Pick<Modelo, 'tem_indiv' | 'tem_grupo' | 'tem_vd'>): Col[] =>
+  ([m.tem_indiv && 'indiv', m.tem_grupo && 'grupo', m.tem_vd && 'vd'].filter(Boolean) as Col[]);
+export const rotuloColuna = (c: Col, sozinha: boolean) => (sozinha ? 'Valor' : c === 'indiv' ? 'Indiv.' : c === 'grupo' ? 'Grupo' : 'VD');
+/** Pactuado de uma coluna para mostrar: número, a meta em texto, ou "—" */
+export function pactuadoTexto(l: { pactuado: Colunas; metaTexto: string | null }, c: Col, decimal = false) {
+  const v = l.pactuado[c];
+  if (v !== null) return formatarNumero(v, decimal);
+  return l.metaTexto ?? '—';
+}
+
+/** Nomes dos blocos do relatório */
+export const BLOCOS: Record<string, string> = {
+  CAPS: 'CAPS', CENTROS_SAUDE: 'Centros de Saúde', REABILITACAO: 'Reabilitação', CIAMA_BLH: 'CIAMA e Banco de Leite',
+  CEMIN: 'CEMIN', PMEC: 'Melhor em Casa', GESTACIONAL: 'Centro Gestacional', AB: 'Especialistas na Atenção Básica',
+};
+export const ORDEM_BLOCOS = ['CAPS', 'CENTROS_SAUDE', 'REABILITACAO', 'CIAMA_BLH', 'CEMIN', 'PMEC', 'GESTACIONAL', 'AB'];
+
 /** Status mostrado para a DAE (enquanto só ela lança) */
 export const STATUS_ENVIO: Record<StatusEnvio | 'sem', { rotulo: string; cor: string }> = {
   sem: { rotulo: 'Sem lançamento', cor: 'bg-[#f1f2f4] text-[#5b6472]' },
@@ -166,20 +185,21 @@ export function calcularFicha({ modelo, unidadeId, competencia, indicadores, met
       grupo: sem ? null : v?.real_grupo ?? null,
       vd: sem ? null : v?.real_vd ?? null,
     };
+    // meta em texto ("2 ou 2 VD", "2 OU 4") vale para as colunas que não têm número
     const temTexto = !!meta?.meta_texto?.trim();
     const pactuado: Colunas = {
-      indiv: temTexto ? null : meta?.meta_indiv ?? null,
-      grupo: temTexto ? null : meta?.meta_grupo ?? null,
-      vd: temTexto ? null : meta?.meta_vd ?? null,
+      indiv: meta?.meta_indiv ?? null,
+      grupo: meta?.meta_grupo ?? null,
+      vd: meta?.meta_vd ?? null,
     };
     const vazia = !sem && [modelo.tem_indiv && realizado.indiv, modelo.tem_grupo && realizado.grupo, modelo.tem_vd && realizado.vd]
       .every((x) => x === null || x === false || x === undefined);
     return {
       indicador: i, meta, pactuado, metaTexto: temTexto ? meta!.meta_texto!.trim() : null, realizado,
       percentual: {
-        indiv: temTexto ? null : percentual(realizado.indiv, pactuado.indiv),
-        grupo: temTexto ? null : percentual(realizado.grupo, pactuado.grupo),
-        vd: temTexto ? null : percentual(realizado.vd, pactuado.vd),
+        indiv: percentual(realizado.indiv, pactuado.indiv),
+        grupo: percentual(realizado.grupo, pactuado.grupo),
+        vd: percentual(realizado.vd, pactuado.vd),
       },
       semProducao: sem,
       motivo: v && sem ? rotuloMotivo(v) : null,
