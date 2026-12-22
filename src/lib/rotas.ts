@@ -1,6 +1,6 @@
 import {
   Users, UserPlus, Contact, Inbox, ListChecks, Fingerprint, ClipboardCheck,
-  Send, FileText, Printer, Settings, Target, type LucideIcon,
+  Send, FileText, Printer, Settings, Target, FileSpreadsheet, type LucideIcon,
 } from 'lucide-react';
 
 export type Rota = {
@@ -22,6 +22,7 @@ export const ROTAS: Rota[] = [
   { path: '/ponto-ausencias', titulo: 'Ponto / Ausências',      descricao: 'Ocorrências de ponto, atestados e declarações.', icone: Fingerprint, somenteCentral: true },
   { path: '/avaliacoes',      titulo: 'Avaliações',             descricao: 'Avaliações de desempenho.', icone: ClipboardCheck, somenteCentral: true },
   { path: '/produtividade',   titulo: 'Produtividade',          descricao: 'Metas dos profissionais por mês e por unidade.', icone: Target, somenteCentral: true },
+  { path: '/fechamento',      titulo: 'Fechamento AE',          descricao: 'Produção mensal da Atenção Especializada e Word da Presidência.', icone: FileSpreadsheet, somenteCentral: true },
   { path: '/envios-rh',       titulo: 'Envios RH',              descricao: 'Tudo o que está pronto para o RH (pedidos, ponto e avaliações) num Aviso só.', icone: Send, somenteCentral: true },
   { path: '/avisos-rh',       titulo: 'Avisos RH',              descricao: 'Acompanhe os avisos emitidos e confirme os envios.', icone: FileText, somenteCentral: true },
   { path: '/relatorios',      titulo: 'Relatórios',             descricao: 'Relatórios de funcionários e administrativos para impressão.', icone: Printer, somenteCentral: true },
